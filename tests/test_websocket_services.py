@@ -325,3 +325,154 @@ async def test_tts_via_websocket_and_service(
         )
         assert forced["success"] is True
         assert forced["result"]["targets"] == ["media_player.kitchen"]
+
+
+@needs_ffmpeg
+async def test_announce_chime_only_repeat_and_wait(
+    hass: HomeAssistant, players, setup_integration, make_wav, tmp_path
+) -> None:
+    hass.config.allowlist_external_dirs = {str(tmp_path)}
+    chime_file = make_wav("doorbell.wav", seconds=0.5)
+    await setup_integration(custom_chime=str(chime_file))
+
+    # chime: none alone is rejected
+    with pytest.raises(ServiceValidationError) as err:
+        await hass.services.async_call(
+            DOMAIN,
+            "announce",
+            {"entity_id": "media_player.kitchen", "chime": "none"},
+            blocking=True,
+        )
+    assert err.value.translation_key == "chime_none_only"
+
+    # Standalone synthesized chime with repeat=3 and wait=True completes playback before returning
+    with patch("custom_components.hannounce.announcer.REPEAT_GAP", 0.0):
+        res = await hass.services.async_call(
+            DOMAIN,
+            "announce",
+            {
+                "entity_id": "media_player.kitchen",
+                "chime": "soft",
+                "repeat": 3,
+                "wait": True,
+            },
+            blocking=True,
+            return_response=True,
+        )
+    assert res["targets"] == ["media_player.kitchen"]
+    # Because wait=True, all 3 plays and the final volume restore are ALREADY done
+    kitchen_calls = [
+        (name, data)
+        for name, data in players.calls
+        if data["entity_id"] == "media_player.kitchen"
+    ]
+    assert [name for name, _ in kitchen_calls] == [
+        "volume_set",
+        "play_media",
+        "play_media",
+        "play_media",
+        "volume_set",
+    ]
+    assert kitchen_calls[0][1]["volume_level"] == 0.7
+    assert kitchen_calls[-1][1]["volume_level"] == 0.3
+
+    # Replay supports repeat and wait too
+    players.calls.clear()
+    with patch("custom_components.hannounce.announcer.REPEAT_GAP", 0.0):
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "replay",
+            {"entity_id": "media_player.kitchen", "repeat": 2, "wait": True},
+            blocking=True,
+            return_response=True,
+        )
+    assert rep["targets"] == ["media_player.kitchen"]
+    assert len(players.calls_for("media_player.kitchen", "play_media")) == 2
+    assert [c["volume_level"] for c in players.calls_for("media_player.kitchen", "volume_set")] == [0.7, 0.3]
+
+    # Standalone custom chime also works
+    players.calls.clear()
+    custom = await hass.services.async_call(
+        DOMAIN,
+        "announce",
+        {"entity_id": "media_player.kitchen", "chime": "custom", "wait": True},
+        blocking=True,
+        return_response=True,
+    )
+    assert custom["targets"] == ["media_player.kitchen"]
+    assert len(players.calls_for("media_player.kitchen", "play_media")) == 1
+
+
+@needs_ffmpeg
+async def test_tts_voice_and_tts_options(
+    hass: HomeAssistant, players, setup_integration, hass_ws_client, make_wav
+) -> None:
+    await setup_integration(tts_voice="ElsaNeural")
+    wav_bytes = make_wav("tts.wav", seconds=0.8).read_bytes()
+    hass.config.components.add("tts")
+
+    with (
+        patch("homeassistant.components.tts.async_resolve_engine", return_value="tts.home_assistant_cloud"),
+        patch(
+            "homeassistant.components.tts.generate_media_source_id",
+            return_value="media-source://tts/cloud?message=Hi",
+        ) as mock_gen,
+        patch(
+            "homeassistant.components.tts.async_get_media_source_audio",
+            new=AsyncMock(return_value=("wav", wav_bytes)),
+        ),
+    ):
+        # Uses configured default tts_voice
+        await hass.services.async_call(
+            DOMAIN,
+            "announce",
+            {"entity_id": "media_player.kitchen", "message": "Ciao", "chime": "none", "wait": True},
+            blocking=True,
+        )
+        mock_gen.assert_called_with(
+            hass, "Ciao", engine="tts.home_assistant_cloud", language=None, options={"voice": "ElsaNeural"}
+        )
+
+        # Service tts_options overrides voice and passes extra options
+        await hass.services.async_call(
+            DOMAIN,
+            "announce",
+            {
+                "entity_id": "media_player.kitchen",
+                "message": "Avviso",
+                "language": "it-IT",
+                "tts_options": {"voice": "DiegoNeural", "speed": 1.1},
+                "chime": "none",
+                "wait": True,
+            },
+            blocking=True,
+        )
+        mock_gen.assert_called_with(
+            hass,
+            "Avviso",
+            engine="tts.home_assistant_cloud",
+            language="it-IT",
+            options={"voice": "DiegoNeural", "speed": 1.1},
+        )
+
+        # WebSocket hannounce/say forwards tts_options
+        client = await hass_ws_client(hass)
+        say = await ws_call(
+            client,
+            {
+                "type": f"{DOMAIN}/say",
+                "message": "Pronto",
+                "targets": ["media_player.kitchen"],
+                "chime": "none",
+                "tts_options": {"voice": "IsabellaNeural"},
+            },
+        )
+        assert say["success"] is True
+        mock_gen.assert_called_with(
+            hass,
+            "Pronto",
+            engine="tts.home_assistant_cloud",
+            language=None,
+            options={"voice": "IsabellaNeural"},
+        )
+        await hass.async_block_till_done(wait_background_tasks=True)

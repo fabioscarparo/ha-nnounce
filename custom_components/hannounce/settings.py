@@ -50,6 +50,7 @@ from .const import (
     CONF_SHOW_PANEL,
     CONF_SPEAKERS,
     CONF_TTS_ENTITY,
+    CONF_TTS_VOICE,
     CONF_VOICE_ENHANCEMENT,
     CONF_VOLUME,
     DEFAULT_ALEXA_SUPPORT,
@@ -113,6 +114,7 @@ class AnnounceSettings:
     voice_enhancement: bool = DEFAULT_VOICE_ENHANCEMENT
     custom_chime: str | None = None
     tts_entity: str | None = None
+    tts_voice: str | None = None
     quiet_hours: bool = DEFAULT_QUIET_HOURS
     quiet_start: str = DEFAULT_QUIET_START
     quiet_end: str = DEFAULT_QUIET_END
@@ -132,6 +134,7 @@ class AnnounceSettings:
         if quiet_mode not in QUIET_MODES:
             quiet_mode = DEFAULT_QUIET_MODE
         tts_entity = str(options.get(CONF_TTS_ENTITY) or "").strip() or None
+        tts_voice = str(options.get(CONF_TTS_VOICE) or "").strip() or None
         quiet_entity = str(options.get(CONF_QUIET_ENTITY) or "").strip() or None
         quiet_start = str(options.get(CONF_QUIET_START) or DEFAULT_QUIET_START)
         quiet_end = str(options.get(CONF_QUIET_END) or DEFAULT_QUIET_END)
@@ -158,6 +161,7 @@ class AnnounceSettings:
             ),
             custom_chime=custom_chime,
             tts_entity=tts_entity,
+            tts_voice=tts_voice,
             quiet_hours=bool(options.get(CONF_QUIET_HOURS, DEFAULT_QUIET_HOURS)),
             quiet_start=quiet_start,
             quiet_end=quiet_end,
@@ -177,18 +181,22 @@ class AnnounceSettings:
         """Return the quiet hours volume cap as 0..1."""
         return self.quiet_volume / 100
 
-    def is_quiet_active(self, hass: HomeAssistant, now: time | None = None) -> bool:
-        """Return True when quiet hours are enabled and currently active."""
+    def quiet_reason(self, hass: HomeAssistant, now: time | None = None) -> str | None:
+        """Return why configured quiet hours are active: entity, schedule, or None."""
         if not self.quiet_hours:
-            return False
+            return None
         if self.quiet_entity and hass.states.is_state(self.quiet_entity, STATE_ON):
-            return True
+            return "entity"
         start = parse_clock(self.quiet_start)
         end = parse_clock(self.quiet_end)
         if start is None or end is None:
-            return False
+            return None
         current = now if now is not None else dt_util.now().time().replace(tzinfo=None)
-        return is_in_time_window(current, start, end)
+        return "schedule" if is_in_time_window(current, start, end) else None
+
+    def is_quiet_active(self, hass: HomeAssistant, now: time | None = None) -> bool:
+        """Return True when quiet hours are enabled and currently active."""
+        return self.quiet_reason(hass, now=now) is not None
 
     def affects_speaker(self, entity_id: str) -> bool:
         """Return True if quiet hours apply to the given speaker."""

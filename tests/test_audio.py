@@ -182,3 +182,38 @@ async def test_render_alexa_mp3(tmp_path: Path, make_wav) -> None:
     assert info.bitrate == 48000
     assert info.channels == 1
     assert abs(info.length - standard.duration) < 0.25
+
+
+def test_command_for_chime_only() -> None:
+    args = audio.build_chime_ffmpeg_args("ffmpeg", Path("chime.mp3"), chime="ding_dong", normalize=True)
+    graph = args[args.index("-filter_complex") + 1]
+    assert args[args.index("-f") + 1] == "lavfi"
+    assert "loudnorm" not in graph
+    assert args[-1] == "chime.mp3"
+
+    custom = audio.build_chime_ffmpeg_args(
+        "ffmpeg", Path("custom.mp3"), chime="custom", normalize=True, custom_chime=Path("/media/bell.wav")
+    )
+    assert "/media/bell.wav" in custom
+    assert "loudnorm" in custom[custom.index("-filter_complex") + 1]
+
+    with pytest.raises(audio.AudioError):
+        audio.build_chime_ffmpeg_args("ffmpeg", Path("none.mp3"), chime="none", normalize=True)
+    with pytest.raises(audio.AudioError):
+        audio.build_chime_ffmpeg_args("ffmpeg", Path("custom.mp3"), chime="custom", normalize=True)
+
+
+@needs_ffmpeg
+async def test_render_chime_only(tmp_path: Path, make_wav) -> None:
+    rendered = await audio.async_render_chime(
+        _executor, "ffmpeg", tmp_path / "ding.mp3", chime="ding_dong", normalize=True
+    )
+    expected = audio.chime_length("ding_dong") + audio.LEAD_IN_MS / 1000 + audio.TAIL_SECONDS
+    assert rendered.path.read_bytes()[:2] in (b"\xff\xfb", b"\xff\xf3", b"ID")
+    assert abs(rendered.duration - expected) < 0.25
+
+    chime_file = make_wav("bell.wav", seconds=0.7)
+    custom = await audio.async_render_chime(
+        _executor, "ffmpeg", tmp_path / "custom.mp3", chime="custom", normalize=True, custom_chime=chime_file
+    )
+    assert abs(custom.duration - (0.7 + audio.LEAD_IN_MS / 1000 + audio.TAIL_SECONDS)) < 0.3

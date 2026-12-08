@@ -1,8 +1,29 @@
 {
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "default": "mdi:moon-waning-crescent",
+        "state": {
+          "off": "mdi:volume-high",
+          "on": "mdi:moon-waning-crescent"
+        }
+      }
+    },
     "camera": {
       "intercom": { "default": "mdi:account-voice" },
       "intercom_all": { "default": "mdi:bullhorn" }
+    },
+    "notify": {
+      "notify": { "default": "mdi:bullhorn" }
+    },
+    "switch": {
+      "quiet_hours": {
+        "default": "mdi:moon-waning-crescent",
+        "state": {
+          "off": "mdi:moon-waning-crescent",
+          "on": "mdi:volume-off"
+        }
+      }
     }
   },
   "services": {

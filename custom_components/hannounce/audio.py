@@ -268,6 +268,86 @@ async def async_render(
     return RenderedAudio(target, duration)
 
 
+def build_chime_ffmpeg_args(
+    ffmpeg_binary: str,
+    target: Path,
+    *,
+    chime: str,
+    normalize: bool,
+    custom_chime: Path | None = None,
+) -> list[str]:
+    """Build the ffmpeg command line for a chime-only announcement."""
+    args = [ffmpeg_binary, "-hide_banner", "-nostdin", "-loglevel", "error", "-y"]
+    fmt = f"aformat=sample_fmts=fltp:sample_rates={SAMPLE_RATE}:channel_layouts=mono"
+    if chime == CHIME_CUSTOM:
+        if custom_chime is None:
+            raise AudioError("Custom chime is not configured")
+        args += ["-t", f"{MAX_CUSTOM_CHIME_SECONDS:g}", "-i", str(custom_chime)]
+        chain = [f"aresample={SAMPLE_RATE}", fmt]
+        if normalize:
+            chain += ["loudnorm=I=-16:TP=-1.5:LRA=11", f"aresample={SAMPLE_RATE}", fmt]
+    elif (chime_spec := CHIME_EXPRESSIONS.get(chime)) is not None:
+        expression, length = chime_spec
+        args += [
+            "-f",
+            "lavfi",
+            "-i",
+            f"aevalsrc=exprs='{expression}':s={SAMPLE_RATE}:d={length}",
+        ]
+        chain = [fmt]
+    else:
+        raise AudioError(f"Chime {chime!r} has no audio")
+
+    chain.append(f"adelay={LEAD_IN_MS}:all=1,apad=pad_dur={TAIL_SECONDS},{fmt}")
+    args += [
+        "-filter_complex",
+        f"[0:a]{','.join(chain)}[out]",
+        "-map",
+        "[out]",
+        "-ac",
+        "1",
+        "-ar",
+        str(SAMPLE_RATE),
+        "-c:a",
+        "libmp3lame",
+        "-b:a",
+        str(BITRATE),
+        "-write_xing",
+        "0",
+        "-id3v2_version",
+        "0",
+        "-f",
+        "mp3",
+        str(target),
+    ]
+    return args
+
+
+async def async_render_chime(
+    hass_executor,
+    ffmpeg_binary: str,
+    target: Path,
+    *,
+    chime: str,
+    normalize: bool,
+    custom_chime: Path | None = None,
+) -> RenderedAudio:
+    """Encode a standalone chime into an announcement MP3."""
+    await _run(
+        build_chime_ffmpeg_args(
+            ffmpeg_binary,
+            target,
+            chime=chime,
+            normalize=normalize,
+            custom_chime=custom_chime,
+        )
+    )
+    duration = await hass_executor(mp3_duration, target)
+    if duration - LEAD_IN_MS / 1000 - TAIL_SECONDS < 0.05:
+        raise NoVoiceError("The chime audio is empty")
+    return RenderedAudio(target, duration)
+
+
 def build_alexa_ffmpeg_args(
     ffmpeg_binary: str, source: Path, target: Path
 ) -> list[str]:

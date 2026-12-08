@@ -25,6 +25,7 @@
           "voice_enhancement": "Voice enhancement",
           "max_duration": "Longest message",
           "tts_entity": "Text-to-speech engine",
+          "tts_voice": "Text-to-speech voice",
           "quiet_hours": "Enable quiet hours",
           "quiet_start": "Quiet hours start",
           "quiet_end": "Quiet hours end",
@@ -45,6 +46,7 @@
           "normalize": "Makes quiet and loud recordings sound the same.",
           "voice_enhancement": "Applies microphone noise suppression, echo cancellation, auto gain, high-pass filter, and silence trimming. Turn off for raw, unprocessed audio.",
           "tts_entity": "Optional TTS entity for text announcements. Leave empty to use Home Assistant's default TTS engine.",
+          "tts_voice": "Optional default voice name passed to the TTS engine (for example ElsaNeural on Home Assistant Cloud or a Piper voice). Leave empty to use the engine default.",
           "quiet_hours": "Limit volume or skip speakers during the configured schedule or while the quiet hours entity is on.",
           "quiet_mode": "Choose whether to cap announcement volume or skip affected speakers during quiet hours.",
           "quiet_speakers": "Leave empty to apply quiet hours to every speaker.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Voice enhancement",
           "max_duration": "Longest message",
           "tts_entity": "Text-to-speech engine",
+          "tts_voice": "Text-to-speech voice",
           "quiet_hours": "Enable quiet hours",
           "quiet_start": "Quiet hours start",
           "quiet_end": "Quiet hours end",
@@ -97,6 +100,7 @@
           "normalize": "Makes quiet and loud recordings sound the same.",
           "voice_enhancement": "Applies microphone noise suppression, echo cancellation, auto gain, high-pass filter, and silence trimming. Turn off for raw, unprocessed audio.",
           "tts_entity": "Optional TTS entity for text announcements. Leave empty to use Home Assistant's default TTS engine.",
+          "tts_voice": "Optional default voice name passed to the TTS engine (for example ElsaNeural on Home Assistant Cloud or a Piper voice). Leave empty to use the engine default.",
           "quiet_hours": "Limit volume or skip speakers during the configured schedule or while the quiet hours entity is on.",
           "quiet_mode": "Choose whether to cap announcement volume or skip affected speakers during quiet hours.",
           "quiet_speakers": "Leave empty to apply quiet hours to every speaker.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Quiet hours active"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "All speakers"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Quiet hours"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "Alexa support is disabled. Enable it in the HA-nnounce options to play announcements on Echo speakers."
+    },
+    "chime_none_only": {
+      "message": "Choose a chime sound, or provide a message, file, or URL to play."
     }
   },
   "services": {
     "announce": {
       "name": "Announce",
-      "description": "Plays a text message, audio file, or URL on speakers, with the chime and volume of announcements.",
+      "description": "Plays a text message, audio file, URL, or standalone chime on speakers, with the chime and volume of announcements.",
       "fields": {
         "message": {
           "name": "Message",
@@ -217,13 +234,25 @@
           "name": "Language",
           "description": "Optional language code passed to the text-to-speech engine."
         },
+        "tts_options": {
+          "name": "TTS options",
+          "description": "Optional engine-specific options passed to TTS (for example voice: ElsaNeural). Overrides the default TTS voice."
+        },
         "volume": {
           "name": "Volume",
           "description": "Volume while playing. Empty uses the integration setting."
         },
         "chime": {
           "name": "Chime",
-          "description": "Chime before the audio. Empty uses the integration setting."
+          "description": "Chime before the audio, or standalone when no message, file, or URL is set. Empty uses the integration setting."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "Number of times to play the announcement (1 to 5)."
+        },
+        "wait": {
+          "name": "Wait until finished",
+          "description": "Wait for every speaker to finish playing and restore volume before completing the action."
         },
         "force": {
           "name": "Ignore quiet hours",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Volume",
           "description": "Volume while playing. Empty uses the integration setting."
+        },
+        "repeat": {
+          "name": "Repeat",
+          "description": "Number of times to play the announcement (1 to 5)."
+        },
+        "wait": {
+          "name": "Wait until finished",
+          "description": "Wait for every speaker to finish playing and restore volume before completing the action."
         },
         "force": {
           "name": "Ignore quiet hours",

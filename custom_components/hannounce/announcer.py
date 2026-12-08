@@ -77,6 +77,7 @@ from .const import (
     MEDIA_SOURCE_PLATFORMS,
     PLAYBACK_END_GRACE,
     PLAYBACK_START_TIMEOUT,
+    REPEAT_GAP,
 )
 from .media_source import media_source_id
 from .settings import AnnounceSettings, async_check_allowed_file
@@ -160,6 +161,7 @@ class PlayOptions:
     announce_volume: bool = True
     resume_playback: bool = False
     alexa_support: bool = False
+    repeat: int = 1
 
 
 class Announcer:
@@ -249,6 +251,49 @@ class Announcer:
             raw_pcm_rate=raw_pcm_rate,
             custom_chime=custom_chime_path,
             min_voice_seconds=min_voice_seconds,
+        )
+        announcement = Announcement(
+            id=announcement_id,
+            path=rendered.path,
+            duration=rendered.duration,
+            created=time.time(),
+            source=source_kind,
+            user_id=user_id,
+        )
+        self._items[announcement_id] = announcement
+        await self._async_prune()
+        return announcement
+
+    async def async_create_chime(
+        self,
+        settings: AnnounceSettings,
+        *,
+        chime: str,
+        source_kind: str,
+        user_id: str | None = None,
+    ) -> Announcement:
+        """Encode a standalone chime announcement and keep it for a while."""
+        custom_chime_path: Path | None = None
+        if chime == CHIME_CUSTOM:
+            if not settings.custom_chime:
+                raise audio.AudioError("Custom chime is not configured")
+            path_error = await async_check_allowed_file(
+                self.hass, settings.custom_chime
+            )
+            if path_error == "path_not_allowed":
+                raise audio.AudioError("Custom chime path is not allowed")
+            if path_error == "file_not_found":
+                raise audio.AudioError("Custom chime file not found")
+            custom_chime_path = Path(settings.custom_chime)
+        announcement_id = self.new_id()
+        target = self.folder / f"{announcement_id}.mp3"
+        rendered = await audio.async_render_chime(
+            self.hass.async_add_executor_job,
+            self.ffmpeg_binary,
+            target,
+            chime=chime,
+            normalize=settings.normalize,
+            custom_chime=custom_chime_path,
         )
         announcement = Announcement(
             id=announcement_id,
@@ -373,19 +418,20 @@ class Announcer:
         return valid
 
     @callback
-    def async_play(
+    def _start_playback(
         self,
         announcement: Announcement,
         targets: list[str],
         options: PlayOptions,
         *,
         speaker_volumes: dict[str, float | None] | None = None,
-    ) -> list[str]:
-        """Start playing on every target, return the targets used."""
+    ) -> tuple[list[str], list[asyncio.Task]]:
+        """Schedule playback tasks for every target and fire the announced event."""
         targets = self.check_targets(targets)
         self.check_delivery(targets, alexa_support=options.alexa_support)
         announcement.targets = targets
         self.last = announcement
+        tasks: list[asyncio.Task] = []
         for entity_id in targets:
             play_options = options
             if speaker_volumes is not None and entity_id in speaker_volumes:
@@ -396,6 +442,7 @@ class Announcer:
             )
             self._tasks.add(task)
             task.add_done_callback(self._tasks.discard)
+            tasks.append(task)
         self.hass.bus.async_fire(
             EVENT_ANNOUNCED,
             {
@@ -406,7 +453,38 @@ class Announcer:
                 "user_id": announcement.user_id,
             },
         )
-        return targets
+        return targets, tasks
+
+    @callback
+    def async_play(
+        self,
+        announcement: Announcement,
+        targets: list[str],
+        options: PlayOptions,
+        *,
+        speaker_volumes: dict[str, float | None] | None = None,
+    ) -> list[str]:
+        """Start playing on every target, return the targets used."""
+        used, _ = self._start_playback(
+            announcement, targets, options, speaker_volumes=speaker_volumes
+        )
+        return used
+
+    async def async_play_and_wait(
+        self,
+        announcement: Announcement,
+        targets: list[str],
+        options: PlayOptions,
+        *,
+        speaker_volumes: dict[str, float | None] | None = None,
+    ) -> list[str]:
+        """Play on every target and wait until all speakers finish and restore state."""
+        used, tasks = self._start_playback(
+            announcement, targets, options, speaker_volumes=speaker_volumes
+        )
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        return used
 
     def _platform(self, entity_id: str) -> str | None:
         """Return the integration of a media player."""
@@ -661,6 +739,20 @@ class Announcer:
                     "Could not seek resumed playback on %s: %s", entity_id, err
                 )
 
+    def _should_abort_repeat(
+        self, entity_id: str, announcement: Announcement
+    ) -> bool:
+        """Return True if remaining repeats should stop because the speaker changed."""
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in (STATE_UNAVAILABLE, STATE_OFF):
+            return True
+        current_content = state.attributes.get(ATTR_MEDIA_CONTENT_ID)
+        return bool(
+            state.state in PLAYING_STATES
+            and current_content
+            and announcement.id not in str(current_content)
+        )
+
     async def _async_play_on(
         self,
         entity_id: str,
@@ -721,19 +813,27 @@ class Announcer:
                         blocking=True,
                     )
                     unmuted = True
-                if is_alexa and platform is not None:
-                    await self._async_play_alexa(entity_id, platform, announcement)
-                    played = True
-                    await self._async_wait_alexa(announcement)
-                else:
-                    await self.hass.services.async_call(
-                        MEDIA_PLAYER_DOMAIN,
-                        SERVICE_PLAY_MEDIA,
-                        self._media_args(entity_id, announcement, options.title, extra),
-                        blocking=True,
-                    )
-                    played = True
-                    await self._async_wait_playback(entity_id, announcement)
+                for attempt in range(max(1, options.repeat)):
+                    if attempt > 0:
+                        if self._should_abort_repeat(entity_id, announcement):
+                            break
+                        if REPEAT_GAP > 0:
+                            await asyncio.sleep(REPEAT_GAP)
+                    if is_alexa and platform is not None:
+                        await self._async_play_alexa(entity_id, platform, announcement)
+                        played = True
+                        await self._async_wait_alexa(announcement)
+                    else:
+                        await self.hass.services.async_call(
+                            MEDIA_PLAYER_DOMAIN,
+                            SERVICE_PLAY_MEDIA,
+                            self._media_args(
+                                entity_id, announcement, options.title, extra
+                            ),
+                            blocking=True,
+                        )
+                        played = True
+                        await self._async_wait_playback(entity_id, announcement)
             except HomeAssistantError as err:
                 _LOGGER.error("Could not play the message on %s: %s", entity_id, err)
             finally:

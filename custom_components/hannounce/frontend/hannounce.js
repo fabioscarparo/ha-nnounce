@@ -4,7 +4,7 @@
  * Served by the integration itself: no dashboard resource to add, no build step.
  */
 
-export const VERSION = "0.4.3";
+export const VERSION = "0.5.0";
 const DOMAIN = "hannounce";
 const CARD_TYPE = "hannounce-card";
 const EDITOR_TYPE = "hannounce-card-editor";
@@ -865,7 +865,9 @@ export const formatSpeakerSummary = (hass, names) => {
 };
 
 export const isQuietActive = (hass, quiet, now = new Date()) => {
-  if (!quiet?.enabled) return false;
+  if (!quiet) return false;
+  if (quiet.switch_entity_id && hass?.states?.[quiet.switch_entity_id]?.state === "on") return true;
+  if (!quiet.enabled) return false;
   if (quiet.entity_id && hass?.states?.[quiet.entity_id]?.state === "on") return true;
   const start = quiet.start?.slice(0, 5);
   const end = quiet.end?.slice(0, 5);
@@ -1484,6 +1486,8 @@ export class HannounceCard extends Base {
     }
     const quietEntity = this._info?.quiet?.entity_id;
     if (quietEntity && old.states[quietEntity] !== hass.states[quietEntity]) return true;
+    const quietSwitch = this._info?.quiet?.switch_entity_id;
+    if (quietSwitch && old.states[quietSwitch] !== hass.states[quietSwitch]) return true;
     return this._speakers().some((s) => old.states[s.entity_id] !== hass.states[s.entity_id]);
   }
 
@@ -2558,7 +2562,7 @@ export class HannounceCard extends Base {
             : t(hass, "quiet_hours");
       }
       el.quietPillText.textContent = pill;
-      el.quietPill.title = `${t(hass, "quiet_hours")} (${quiet.start}-${quiet.end})`;
+      el.quietPill.title = quiet?.enabled ? `${t(hass, "quiet_hours")} (${quiet.start}-${quiet.end})` : t(hass, "quiet_hours");
       el.quietPill.hidden = false;
     } else {
       el.quietPill.hidden = true;

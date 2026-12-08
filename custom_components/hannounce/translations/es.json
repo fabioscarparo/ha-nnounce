@@ -25,6 +25,7 @@
           "voice_enhancement": "Mejora de voz",
           "max_duration": "Duración máxima del mensaje",
           "tts_entity": "Motor de texto a voz (TTS)",
+          "tts_voice": "Voz de texto a voz",
           "quiet_hours": "Activar horario de silencio",
           "quiet_start": "Inicio del horario de silencio",
           "quiet_end": "Fin del horario de silencio",
@@ -45,6 +46,7 @@
           "normalize": "Hace que las grabaciones bajas y altas suenen al mismo nivel.",
           "voice_enhancement": "Aplica supresión de ruido, cancelación de eco, ganancia automática del micrófono, filtro paso alto y recorte de silencios. Desactívalo para audio sin procesar.",
           "tts_entity": "Entidad TTS opcional para anuncios de texto. Déjalo vacío para usar el motor TTS predeterminado de Home Assistant.",
+          "tts_voice": "Nombre de voz predeterminada opcional enviado al motor TTS (por ejemplo ElsaNeural en Home Assistant Cloud o una voz de Piper). Déjalo vacío para usar la voz predeterminada.",
           "quiet_hours": "Limita el volumen u omite altavoces durante el horario configurado o mientras la entidad de silencio esté activada.",
           "quiet_mode": "Elige si limitar el volumen de los anuncios u omitir los altavoces afectados durante el horario de silencio.",
           "quiet_speakers": "Déjalo vacío para aplicar el horario de silencio a todos los altavoces.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Mejora de voz",
           "max_duration": "Duración máxima del mensaje",
           "tts_entity": "Motor de texto a voz (TTS)",
+          "tts_voice": "Voz de texto a voz",
           "quiet_hours": "Activar horario de silencio",
           "quiet_start": "Inicio del horario de silencio",
           "quiet_end": "Fin del horario de silencio",
@@ -97,6 +100,7 @@
           "normalize": "Hace que las grabaciones bajas y altas suenen al mismo nivel.",
           "voice_enhancement": "Aplica supresión de ruido, cancelación de eco, ganancia automática del micrófono, filtro paso alto y recorte de silencios. Desactívalo para audio sin procesar.",
           "tts_entity": "Entidad TTS opcional para anuncios de texto. Déjalo vacío para usar el motor TTS predeterminado de Home Assistant.",
+          "tts_voice": "Nombre de voz predeterminada opcional enviado al motor TTS (por ejemplo ElsaNeural en Home Assistant Cloud o una voz de Piper). Déjalo vacío para usar la voz predeterminada.",
           "quiet_hours": "Limita el volumen u omite altavoces durante el horario configurado o mientras la entidad de silencio esté activada.",
           "quiet_mode": "Elige si limitar el volumen de los anuncios u omitir los altavoces afectados durante el horario de silencio.",
           "quiet_speakers": "Déjalo vacío para aplicar el horario de silencio a todos los altavoces.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Horario de silencio activo"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "Todos los altavoces"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Horario de silencio"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "La compatibilidad con Alexa está desactivada. Actívala en las opciones de HA-nnounce para reproducir anuncios en altavoces Echo."
+    },
+    "chime_none_only": {
+      "message": "Elige un sonido de aviso o indica un mensaje, un archivo o una URL para reproducir."
     }
   },
   "services": {
     "announce": {
       "name": "Anunciar",
-      "description": "Reproduce un mensaje de texto, un archivo de audio o una URL en los altavoces, con el sonido y el volumen de los anuncios.",
+      "description": "Reproduce un mensaje de texto, un archivo de audio, una URL o solo un sonido en los altavoces, con el sonido y el volumen de los anuncios.",
       "fields": {
         "message": {
           "name": "Mensaje",
@@ -217,13 +234,25 @@
           "name": "Idioma",
           "description": "Código de idioma opcional pasado al motor de texto a voz."
         },
+        "tts_options": {
+          "name": "Opciones TTS",
+          "description": "Opciones opcionales específicas del motor TTS (por ejemplo voice: ElsaNeural). Sustituye la voz TTS predeterminada."
+        },
         "volume": {
           "name": "Volumen",
           "description": "Volumen durante la reproducción. Vacío usa el ajuste de la integración."
         },
         "chime": {
           "name": "Sonido",
-          "description": "Sonido antes del audio. Vacío usa el ajuste de la integración."
+          "description": "Sonido antes del audio, o solo si no se indica mensaje, archivo ni URL. Vacío usa el ajuste de la integración."
+        },
+        "repeat": {
+          "name": "Repeticiones",
+          "description": "Número de veces que se reproduce el anuncio (de 1 a 5)."
+        },
+        "wait": {
+          "name": "Esperar a que termine",
+          "description": "Espera a que todos los altavoces terminen la reproducción y restauren el volumen antes de finalizar la acción."
         },
         "force": {
           "name": "Ignorar horario de silencio",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Volumen",
           "description": "Volumen durante la reproducción. Vacío usa el ajuste de la integración."
+        },
+        "repeat": {
+          "name": "Repeticiones",
+          "description": "Número de veces que se reproduce el anuncio (de 1 a 5)."
+        },
+        "wait": {
+          "name": "Esperar a que termine",
+          "description": "Espera a que todos los altavoces terminen la reproducción y restauren el volumen antes de finalizar la acción."
         },
         "force": {
           "name": "Ignorar horario de silencio",

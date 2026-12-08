@@ -33,10 +33,14 @@ async def test_diagnostics_reports_runtime_without_leaking_url(
 
     runtime = data["runtime"]
     assert runtime["custom_chime_configured"] is True
+    assert runtime["tts_voice_configured"] is False
     assert runtime["resume_playback"] is False
     assert runtime["alexa"] == {"enabled": False, "external_https_available": False}
     assert runtime["tts"] == {"available": False, "engine": None}
     assert runtime["quiet"]["enabled"] is False
+    assert runtime["quiet"]["manual"] is False
+    assert runtime["quiet"]["switch_entity_id"] == "switch.ha_nnounce_quiet_hours"
+    assert runtime["quiet"]["sensor_entity_id"] == "binary_sensor.ha_nnounce_quiet_hours_active"
     assert runtime["intercom"]["enabled"] is False
     assert runtime["intercom"]["ready"] is False
     assert runtime["recent_announcements"] == 0

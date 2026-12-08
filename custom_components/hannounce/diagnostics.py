@@ -114,6 +114,7 @@ async def async_get_config_entry_diagnostics(
                 "found": bool(ffmpeg_found),
             },
             "custom_chime_configured": bool(runtime.settings.custom_chime),
+            "tts_voice_configured": bool(runtime.settings.tts_voice),
             "resume_playback": runtime.settings.resume_playback,
             "alexa": {
                 "enabled": runtime.settings.alexa_support,

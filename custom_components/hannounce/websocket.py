@@ -136,6 +136,7 @@ def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
         vol.Optional("chime"): vol.In(ALL_CHIMES),
         vol.Optional("tts_entity"): cv.string,
         vol.Optional("language"): cv.string,
+        vol.Optional("tts_options"): dict,
         vol.Optional("force", default=False): cv.boolean,
     }
 )
@@ -170,6 +171,7 @@ async def ws_say(
             chime=chime,
             tts_entity=msg.get("tts_entity"),
             language=msg.get("language"),
+            tts_options=msg.get("tts_options"),
         )
     except AudioError as err:
         connection.send_error(msg["id"], "audio_error", str(err))

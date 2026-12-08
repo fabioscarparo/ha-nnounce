@@ -139,6 +139,15 @@ test("quiet hours evaluation handles schedules, overnight wrap, and entities", (
   const nap = { enabled: true, start: "13:00", end: "15:00" };
   assert.equal(isQuietActive(mkHass(), nap, new Date("2026-01-01T13:30:00Z")), true);
   assert.equal(isQuietActive(mkHass(), nap, new Date("2026-01-01T15:00:00Z")), false);
+
+  // Built-in manual quiet switch activates quiet mode even when schedule is disabled
+  const manualOnly = { enabled: false, switch_entity_id: "switch.ha_nnounce_quiet_hours" };
+  const hassWithSwitch = (swState) => ({
+    config: { time_zone: "UTC" },
+    states: { "switch.ha_nnounce_quiet_hours": { state: swState } },
+  });
+  assert.equal(isQuietActive(hassWithSwitch("off"), manualOnly, new Date("2026-01-01T14:00:00Z")), false);
+  assert.equal(isQuietActive(hassWithSwitch("on"), manualOnly, new Date("2026-01-01T14:00:00Z")), true);
 });
 
 test("area grouping and quick area chips skip single-speaker and all-speaker areas", () => {

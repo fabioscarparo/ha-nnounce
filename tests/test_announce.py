@@ -693,11 +693,11 @@ async def test_alexa_delivery_both_platforms_and_signed_endpoint(
     async def fake_alexa_media(call) -> None:
         notify_calls.append(("alexa_media", dict(call.data)))
 
-    hass.services.async_register("notify", "send_message", fake_send_message)
-    hass.services.async_register("notify", "alexa_media", fake_alexa_media)
-
     entry = await setup_integration(alexa_support=True)
     runtime = entry.runtime_data
+
+    hass.services.async_register("notify", "send_message", fake_send_message)
+    hass.services.async_register("notify", "alexa_media", fake_alexa_media)
 
     # Discovered when opt-in is on, and WHA group is tagged as group=True
     discovered = runtime.speakers()

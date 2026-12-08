@@ -38,6 +38,7 @@ from .const import (
     CONF_SHOW_PANEL,
     CONF_SPEAKERS,
     CONF_TTS_ENTITY,
+    CONF_TTS_VOICE,
     CONF_VOICE_ENHANCEMENT,
     CONF_VOLUME,
     DEFAULT_ALEXA_SUPPORT,
@@ -143,6 +144,10 @@ def _options_schema(options: dict[str, Any]) -> vol.Schema:
                 selector.EntitySelectorConfig(domain="tts")
             ),
             vol.Optional(
+                CONF_TTS_VOICE,
+                description=_suggested(options.get(CONF_TTS_VOICE)),
+            ): selector.TextSelector(),
+            vol.Optional(
                 CONF_QUIET_HOURS,
                 default=options.get(CONF_QUIET_HOURS, DEFAULT_QUIET_HOURS),
             ): selector.BooleanSelector(),
@@ -214,7 +219,7 @@ def _clean(user_input: dict[str, Any]) -> dict[str, Any]:
     for key in (CONF_VOLUME, CONF_MAX_DURATION, CONF_QUIET_VOLUME):
         if key in data:
             data[key] = int(data[key])
-    for key in (CONF_CUSTOM_CHIME, CONF_TTS_ENTITY, CONF_QUIET_ENTITY):
+    for key in (CONF_CUSTOM_CHIME, CONF_TTS_ENTITY, CONF_TTS_VOICE, CONF_QUIET_ENTITY):
         value = str(data.get(key) or "").strip()
         if value:
             data[key] = value

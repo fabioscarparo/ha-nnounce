@@ -21,6 +21,7 @@ CONF_ANNOUNCE_VOLUME: Final = "announce_volume"
 CONF_RESUME_PLAYBACK: Final = "resume_playback"
 CONF_ALEXA_SUPPORT: Final = "alexa_support"
 CONF_TTS_ENTITY: Final = "tts_entity"
+CONF_TTS_VOICE: Final = "tts_voice"
 CONF_QUIET_HOURS: Final = "quiet_hours"
 CONF_QUIET_START: Final = "quiet_start"
 CONF_QUIET_END: Final = "quiet_end"
@@ -42,6 +43,7 @@ DEFAULT_ANNOUNCE_VOLUME: Final = True
 DEFAULT_RESUME_PLAYBACK: Final = False
 DEFAULT_ALEXA_SUPPORT: Final = False
 DEFAULT_TTS_ENTITY: Final = ""
+DEFAULT_TTS_VOICE: Final = ""
 DEFAULT_QUIET_HOURS: Final = False
 DEFAULT_QUIET_START: Final = "22:00:00"
 DEFAULT_QUIET_END: Final = "07:00:00"
@@ -135,8 +137,14 @@ ATTR_FILE: Final = "file"
 ATTR_URL: Final = "url"
 ATTR_MESSAGE: Final = "message"
 ATTR_TTS_ENTITY: Final = "tts_entity"
+ATTR_TTS_OPTIONS: Final = "tts_options"
 ATTR_LANGUAGE: Final = "language"
 ATTR_FORCE: Final = "force"
+ATTR_REPEAT: Final = "repeat"
+ATTR_WAIT: Final = "wait"
+
+MAX_REPEAT: Final = 5
+REPEAT_GAP: Final = 0.6
 
 # Players whose announcement mode has a volume of its own: the key in the extra
 # data of play_media, and the scale of the value (100 for 0..100, 1 for 0..1)

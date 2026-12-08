@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0
+
+- **Automation enhancements (`hannounce.announce` & `hannounce.replay`):**
+  - Added `wait: true` to wait until every target speaker finishes playback (and restores volume/mute/resume) before completing the action.
+  - Added `repeat` (`1` to `5`) to repeat an announcement sequentially under the speaker lock without resetting volume between repeats (stopping early if the speaker is turned off or overridden).
+  - Added standalone chime support: call `hannounce.announce` with only `chime` (`ding_dong`, `soft`, `three_tone`, or `custom`) and no message, file, or URL for pure sound alerts.
+  - Added `tts_voice` in integration options and `tts_options` (such as `voice: ElsaNeural`) in `hannounce.announce` and `hannounce/say`.
+- **Native Home Assistant entities:**
+  - Added `notify.ha_nnounce` (`notify.send_message` with optional `title`) so HA-nnounce works anywhere Home Assistant or community blueprints accept a `notify` entity.
+  - Added `switch.ha_nnounce_quiet_hours` (persistent manual Do Not Disturb toggle across restarts, live-synced with the dashboard card and panel).
+  - Added `binary_sensor.ha_nnounce_quiet_hours_active` reporting real-time quiet status with `mode`, `volume`, `speakers`, and `reason` (`manual`, `entity`, `schedule`) attributes.
+
 ## 0.4.3
 
 - **Translated expired replay errors:** The card and panel now also read `translation_key` from `service_validation_error` responses and show `There is no recent message to replay.` in all 7 languages if Replay is tapped after the 1-hour retention window expires.

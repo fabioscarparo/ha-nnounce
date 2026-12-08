@@ -25,6 +25,7 @@
           "voice_enhancement": "Stemverbetering",
           "max_duration": "Maximale berichtduur",
           "tts_entity": "Tekst-naar-spraak-engine (TTS)",
+          "tts_voice": "Tekst-naar-spraak-stem",
           "quiet_hours": "Stille uren inschakelen",
           "quiet_start": "Begin stille uren",
           "quiet_end": "Einde stille uren",
@@ -45,6 +46,7 @@
           "normalize": "Laat zachte en luide opnames even luid klinken.",
           "voice_enhancement": "Past ruisonderdrukking, echo-onderdrukking, automatische versterking van de microfoon, hoogdoorlaatfilter en stilte-inkorting toe. Schakel uit voor onbewerkte audio.",
           "tts_entity": "Optionele TTS-entiteit voor tekstomroepen. Laat leeg om de standaard TTS-engine van Home Assistant te gebruiken.",
+          "tts_voice": "Optionele standaardstem voor de TTS-engine (bijvoorbeeld ElsaNeural op Home Assistant Cloud of een Piper-stem). Laat leeg voor de standaardstem.",
           "quiet_hours": "Beperkt het volume of slaat luidsprekers over tijdens het ingestelde tijdschema of zolang de entiteit aan staat.",
           "quiet_mode": "Kies of het volume tijdens stille uren wordt begrensd of dat gekozen luidsprekers worden overgeslagen.",
           "quiet_speakers": "Laat leeg om stille uren op alle luidsprekers toe te passen.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Stemverbetering",
           "max_duration": "Maximale berichtduur",
           "tts_entity": "Tekst-naar-spraak-engine (TTS)",
+          "tts_voice": "Tekst-naar-spraak-stem",
           "quiet_hours": "Stille uren inschakelen",
           "quiet_start": "Begin stille uren",
           "quiet_end": "Einde stille uren",
@@ -97,6 +100,7 @@
           "normalize": "Laat zachte en luide opnames even luid klinken.",
           "voice_enhancement": "Past ruisonderdrukking, echo-onderdrukking, automatische versterking van de microfoon, hoogdoorlaatfilter en stilte-inkorting toe. Schakel uit voor onbewerkte audio.",
           "tts_entity": "Optionele TTS-entiteit voor tekstomroepen. Laat leeg om de standaard TTS-engine van Home Assistant te gebruiken.",
+          "tts_voice": "Optionele standaardstem voor de TTS-engine (bijvoorbeeld ElsaNeural op Home Assistant Cloud of een Piper-stem). Laat leeg voor de standaardstem.",
           "quiet_hours": "Beperkt het volume of slaat luidsprekers over tijdens het ingestelde tijdschema of zolang de entiteit aan staat.",
           "quiet_mode": "Kies of het volume tijdens stille uren wordt begrensd of dat gekozen luidsprekers worden overgeslagen.",
           "quiet_speakers": "Laat leeg om stille uren op alle luidsprekers toe te passen.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Stille uren actief"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "Alle luidsprekers"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Stille uren"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "Alexa-ondersteuning is uitgeschakeld. Schakel deze in bij de opties van HA-nnounce om berichten op Echo-luidsprekers af te spelen."
+    },
+    "chime_none_only": {
+      "message": "Kies een geluidssignaal of geef een bericht, bestand of URL op om af te spelen."
     }
   },
   "services": {
     "announce": {
       "name": "Omroepen",
-      "description": "Speelt een tekstbericht, audiobestand of URL af op luidsprekers, met het geluid en volume van de omroepen.",
+      "description": "Speelt een tekstbericht, audiobestand, URL of alleen een geluidssignaal af op luidsprekers, met het geluid en volume van de omroepen.",
       "fields": {
         "message": {
           "name": "Bericht",
@@ -217,13 +234,25 @@
           "name": "Taal",
           "description": "Optionele taalcode voor de tekst-naar-spraak-engine."
         },
+        "tts_options": {
+          "name": "TTS-opties",
+          "description": "Optionele enginespecifieke opties voor TTS (bijvoorbeeld voice: ElsaNeural). Overschrijft de standaard TTS-stem."
+        },
         "volume": {
           "name": "Volume",
           "description": "Volume tijdens het afspelen. Leeg gebruikt de instelling van de integratie."
         },
         "chime": {
           "name": "Geluid",
-          "description": "Geluid voor de audio. Leeg gebruikt de instelling van de integratie."
+          "description": "Geluid voor de audio, of los als er geen bericht, bestand of URL is opgegeven. Leeg gebruikt de instelling van de integratie."
+        },
+        "repeat": {
+          "name": "Herhalingen",
+          "description": "Aantal keren dat de omroep wordt afgespeeld (1 tot 5)."
+        },
+        "wait": {
+          "name": "Wachten tot voltooid",
+          "description": "Wacht tot alle luidsprekers klaar zijn met afspelen en het volume hebben hersteld voordat de actie wordt afgerond."
         },
         "force": {
           "name": "Stille uren negeren",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Volume",
           "description": "Volume tijdens het afspelen. Leeg gebruikt de instelling van de integratie."
+        },
+        "repeat": {
+          "name": "Herhalingen",
+          "description": "Aantal keren dat de omroep wordt afgespeeld (1 tot 5)."
+        },
+        "wait": {
+          "name": "Wachten tot voltooid",
+          "description": "Wacht tot alle luidsprekers klaar zijn met afspelen en het volume hebben hersteld voordat de actie wordt afgerond."
         },
         "force": {
           "name": "Stille uren negeren",

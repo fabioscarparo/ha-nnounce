@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import time as dt_time
 from typing import Any
 
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
@@ -14,7 +16,9 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import issue_registry as ir
+from homeassistant.helpers.device_registry import DeviceEntryType, DeviceInfo
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.requirements import RequirementsNotFound, async_process_requirements
 
@@ -33,6 +37,11 @@ from .settings import AnnounceSettings, speaker_ids
 _LOGGER = logging.getLogger(__name__)
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+BASE_PLATFORMS: tuple[Platform, ...] = (
+    Platform.BINARY_SENSOR,
+    Platform.NOTIFY,
+    Platform.SWITCH,
+)
 
 TEXT = {
     "en": {"title": "Announcement", "panel": "Announcements", "all": "All speakers"},
@@ -66,7 +75,20 @@ class HannounceData:
     announcer: Announcer
     settings: AnnounceSettings
     intercom_ready: bool = False
+    quiet_manual: bool = False
+    platforms: tuple[Platform, ...] = ()
     routes: dict[str, Route] = field(default_factory=dict)
+    _quiet_listeners: list[Callable[[], None]] = field(default_factory=list)
+
+    @property
+    def service_device_info(self) -> DeviceInfo:
+        """Return device info for core HA-nnounce entities (notify, switch, sensor)."""
+        return DeviceInfo(
+            identifiers={(DOMAIN, f"{self.entry.entry_id}_service")},
+            name="HA-nnounce",
+            manufacturer="HA-nnounce",
+            entry_type=DeviceEntryType.SERVICE,
+        )
 
     def text(self, key: str) -> str:
         """Return a short text in the server language."""
@@ -83,18 +105,69 @@ class HannounceData:
             return state.name
         return entity_id.split(".", 1)[-1].replace("_", " ").title()
 
+    @callback
+    def async_add_quiet_listener(
+        self, listener: Callable[[], None]
+    ) -> Callable[[], None]:
+        """Register a callback invoked whenever manual quiet mode changes."""
+        self._quiet_listeners.append(listener)
+
+        @callback
+        def remove() -> None:
+            if listener in self._quiet_listeners:
+                self._quiet_listeners.remove(listener)
+
+        return remove
+
+    @callback
+    def set_quiet_manual(self, enabled: bool) -> None:
+        """Enable or disable the manual quiet hours switch and notify listeners."""
+        value = bool(enabled)
+        if self.quiet_manual == value:
+            return
+        self.quiet_manual = value
+        for listener in list(self._quiet_listeners):
+            listener()
+
+    def quiet_reason(self, now: dt_time | None = None) -> str | None:
+        """Return why quiet hours are active: manual, entity, schedule, or None."""
+        if self.quiet_manual:
+            return "manual"
+        return self.settings.quiet_reason(self.hass, now=now)
+
+    def is_quiet_active(self, now: dt_time | None = None) -> bool:
+        """Return True when quiet hours are active via switch, entity, or schedule."""
+        return self.quiet_reason(now=now) is not None
+
+    def quiet_switch_entity_id(self) -> str | None:
+        """Return the entity_id of the built-in quiet hours switch, if registered."""
+        return er.async_get(self.hass).async_get_entity_id(
+            Platform.SWITCH, DOMAIN, f"{self.entry.entry_id}_quiet_hours"
+        )
+
+    def quiet_sensor_entity_id(self) -> str | None:
+        """Return the entity_id of the quiet hours active binary sensor, if registered."""
+        return er.async_get(self.hass).async_get_entity_id(
+            Platform.BINARY_SENSOR, DOMAIN, f"{self.entry.entry_id}_quiet_hours_active"
+        )
+
     def quiet_info(self) -> dict[str, Any]:
         """Return the quiet hours configuration and current active state."""
         settings = self.settings
+        reason = self.quiet_reason()
         return {
             "enabled": settings.quiet_hours,
-            "active": settings.is_quiet_active(self.hass),
+            "active": reason is not None,
+            "manual": self.quiet_manual,
+            "reason": reason,
             "mode": settings.quiet_mode,
             "volume": settings.quiet_volume,
             "speakers": list(settings.quiet_speakers),
             "start": settings.quiet_start[:5],
             "end": settings.quiet_end[:5],
             "entity_id": settings.quiet_entity,
+            "switch_entity_id": self.quiet_switch_entity_id(),
+            "sensor_entity_id": self.quiet_sensor_entity_id(),
         }
 
     def tts_engine(self, override: str | None = None) -> str | None:
@@ -124,7 +197,7 @@ class HannounceData:
     ) -> tuple[list[str], dict[str, float | None]]:
         """Validate targets and apply quiet hours rules, returning targets and volumes."""
         valid = self.announcer.check_targets(targets)
-        if not force and self.settings.is_quiet_active(self.hass):
+        if not force and self.is_quiet_active():
             if self.settings.quiet_mode == QUIET_MODE_SKIP:
                 valid = [
                     entity_id
@@ -173,6 +246,7 @@ class HannounceData:
         chime: str | None = None,
         tts_entity: str | None = None,
         language: str | None = None,
+        tts_options: Mapping[str, Any] | None = None,
     ) -> Announcement:
         """Generate TTS audio via Home Assistant and encode it through the pipeline."""
         from homeassistant.components import tts  # noqa: PLC0415
@@ -187,10 +261,19 @@ class HannounceData:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="tts_unavailable"
             )
+        merged_options: dict[str, Any] = {}
+        if self.settings.tts_voice:
+            merged_options["voice"] = self.settings.tts_voice
+        if tts_options:
+            merged_options.update(tts_options)
+        tts_kwargs: dict[str, Any] = {
+            "engine": engine,
+            "language": language or None,
+        }
+        if merged_options:
+            tts_kwargs["options"] = merged_options
         try:
-            media_id = tts.generate_media_source_id(
-                self.hass, cleaned, engine=engine, language=language or None
-            )
+            media_id = tts.generate_media_source_id(self.hass, cleaned, **tts_kwargs)
             extension, data = await tts.async_get_media_source_audio(
                 self.hass, media_id
             )
@@ -221,6 +304,17 @@ class HannounceData:
         finally:
             await self.hass.async_add_executor_job(source.unlink, True)
 
+    def _play_options(self, volume: float | None, *, repeat: int = 1) -> PlayOptions:
+        """Build PlayOptions from current integration settings."""
+        return PlayOptions(
+            volume=volume,
+            title=self.text("title"),
+            announce_volume=self.settings.announce_volume,
+            resume_playback=self.settings.resume_playback,
+            alexa_support=self.settings.alexa_support,
+            repeat=repeat,
+        )
+
     @callback
     def play(
         self,
@@ -229,19 +323,41 @@ class HannounceData:
         volume: float | None,
         *,
         force: bool = False,
+        repeat: int = 1,
     ) -> list[str]:
-        """Play an announcement, return the speakers used."""
+        """Play an announcement in the background, return the speakers used."""
         valid, speaker_volumes = self.plan_playback(targets, volume, force=force)
         return self.announcer.async_play(
             announcement,
             valid,
-            PlayOptions(
-                volume=volume,
-                title=self.text("title"),
-                announce_volume=self.settings.announce_volume,
-                resume_playback=self.settings.resume_playback,
-                alexa_support=self.settings.alexa_support,
-            ),
+            self._play_options(volume, repeat=repeat),
+            speaker_volumes=speaker_volumes,
+        )
+
+    async def async_play(
+        self,
+        announcement: Announcement,
+        targets: list[str],
+        volume: float | None,
+        *,
+        force: bool = False,
+        repeat: int = 1,
+        wait: bool = False,
+    ) -> list[str]:
+        """Play an announcement, optionally waiting until every speaker finishes."""
+        valid, speaker_volumes = self.plan_playback(targets, volume, force=force)
+        options = self._play_options(volume, repeat=repeat)
+        if wait:
+            return await self.announcer.async_play_and_wait(
+                announcement,
+                valid,
+                options,
+                speaker_volumes=speaker_volumes,
+            )
+        return self.announcer.async_play(
+            announcement,
+            valid,
+            options,
             speaker_volumes=speaker_volumes,
         )
 
@@ -321,14 +437,15 @@ async def async_setup_entry(
     if settings.show_panel:
         await frontend.async_register_panel(hass, runtime.text("panel"))
 
+    platforms: list[Platform] = list(BASE_PLATFORMS)
     if settings.intercom:
         runtime.intercom_ready = await _async_prepare_intercom(hass)
         if runtime.intercom_ready:
-            await hass.config_entries.async_forward_entry_setups(
-                entry, [Platform.CAMERA]
-            )
+            platforms.append(Platform.CAMERA)
     else:
         ir.async_delete_issue(hass, DOMAIN, "intercom_requirements")
+    runtime.platforms = tuple(platforms)
+    await hass.config_entries.async_forward_entry_setups(entry, platforms)
     return True
 
 
@@ -375,8 +492,8 @@ async def async_unload_entry(
 ) -> bool:
     """Unload a config entry."""
     runtime = entry.runtime_data
-    if runtime.intercom_ready and not await hass.config_entries.async_unload_platforms(
-        entry, [Platform.CAMERA]
+    if runtime.platforms and not await hass.config_entries.async_unload_platforms(
+        entry, runtime.platforms
     ):
         return False
     frontend.async_remove_panel(hass)

@@ -25,6 +25,7 @@
           "voice_enhancement": "Amélioration vocale",
           "max_duration": "Durée maximale du message",
           "tts_entity": "Moteur de synthèse vocale (TTS)",
+          "tts_voice": "Voix de synthèse vocale",
           "quiet_hours": "Activer les heures silencieuses",
           "quiet_start": "Début des heures silencieuses",
           "quiet_end": "Fin des heures silencieuses",
@@ -45,6 +46,7 @@
           "normalize": "Rend les enregistrements faibles et forts audibles au même niveau.",
           "voice_enhancement": "Applique réduction de bruit, annulation d'écho, gain automatique du micro, filtre passe-haut et suppression des silences. Désactivez pour un audio brut.",
           "tts_entity": "Entité TTS facultative pour les annonces texte. Laissez vide pour utiliser le moteur TTS par défaut de Home Assistant.",
+          "tts_voice": "Nom de voix par défaut facultatif transmis au moteur TTS (par exemple ElsaNeural sur Home Assistant Cloud ou une voix Piper). Laissez vide pour la voix par défaut.",
           "quiet_hours": "Limite le volume ou ignore des haut-parleurs pendant la plage horaire ou tant que l'entité de silence est activée.",
           "quiet_mode": "Choisissez de limiter le volume ou d'ignorer les haut-parleurs concernés pendant les heures silencieuses.",
           "quiet_speakers": "Laissez vide pour appliquer les heures silencieuses à tous les haut-parleurs.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Amélioration vocale",
           "max_duration": "Durée maximale du message",
           "tts_entity": "Moteur de synthèse vocale (TTS)",
+          "tts_voice": "Voix de synthèse vocale",
           "quiet_hours": "Activer les heures silencieuses",
           "quiet_start": "Début des heures silencieuses",
           "quiet_end": "Fin des heures silencieuses",
@@ -97,6 +100,7 @@
           "normalize": "Rend les enregistrements faibles et forts audibles au même niveau.",
           "voice_enhancement": "Applique réduction de bruit, annulation d'écho, gain automatique du micro, filtre passe-haut et suppression des silences. Désactivez pour un audio brut.",
           "tts_entity": "Entité TTS facultative pour les annonces texte. Laissez vide pour utiliser le moteur TTS par défaut de Home Assistant.",
+          "tts_voice": "Nom de voix par défaut facultatif transmis au moteur TTS (par exemple ElsaNeural sur Home Assistant Cloud ou une voix Piper). Laissez vide pour la voix par défaut.",
           "quiet_hours": "Limite le volume ou ignore des haut-parleurs pendant la plage horaire ou tant que l'entité de silence est activée.",
           "quiet_mode": "Choisissez de limiter le volume ou d'ignorer les haut-parleurs concernés pendant les heures silencieuses.",
           "quiet_speakers": "Laissez vide pour appliquer les heures silencieuses à tous les haut-parleurs.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Heures silencieuses actives"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "Tous les haut-parleurs"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Heures silencieuses"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "La prise en charge d'Alexa est désactivée. Activez-la dans les options de HA-nnounce pour diffuser des annonces sur les haut-parleurs Echo."
+    },
+    "chime_none_only": {
+      "message": "Choisissez un carillon ou indiquez un message, un fichier ou une URL à diffuser."
     }
   },
   "services": {
     "announce": {
       "name": "Annoncer",
-      "description": "Diffuse un message texte, un fichier audio ou une URL sur les haut-parleurs, avec le carillon et le volume des annonces.",
+      "description": "Diffuse un message texte, un fichier audio, une URL ou un carillon seul sur les haut-parleurs, avec le carillon et le volume des annonces.",
       "fields": {
         "message": {
           "name": "Message",
@@ -217,13 +234,25 @@
           "name": "Langue",
           "description": "Code de langue facultatif transmis au moteur de synthèse vocale."
         },
+        "tts_options": {
+          "name": "Options TTS",
+          "description": "Options facultatives propres au moteur TTS (par exemple voice: ElsaNeural). Remplace la voix TTS par défaut."
+        },
         "volume": {
           "name": "Volume",
           "description": "Volume pendant la lecture. Vide utilise le réglage de l'intégration."
         },
         "chime": {
           "name": "Carillon",
-          "description": "Carillon avant l'audio. Vide utilise le réglage de l'intégration."
+          "description": "Carillon avant l'audio, ou seul si aucun message, fichier ou URL n'est défini. Vide utilise le réglage de l'intégration."
+        },
+        "repeat": {
+          "name": "Répétitions",
+          "description": "Nombre de fois que l'annonce est diffusée (de 1 à 5)."
+        },
+        "wait": {
+          "name": "Attendre la fin",
+          "description": "Attend que tous les haut-parleurs aient terminé la lecture et rétabli le volume avant de terminer l'action."
         },
         "force": {
           "name": "Ignorer les heures silencieuses",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Volume",
           "description": "Volume pendant la lecture. Vide utilise le réglage de l'intégration."
+        },
+        "repeat": {
+          "name": "Répétitions",
+          "description": "Nombre de fois que l'annonce est diffusée (de 1 à 5)."
+        },
+        "wait": {
+          "name": "Attendre la fin",
+          "description": "Attend que tous les haut-parleurs aient terminé la lecture et rétabli le volume avant de terminer l'action."
         },
         "force": {
           "name": "Ignorer les heures silencieuses",

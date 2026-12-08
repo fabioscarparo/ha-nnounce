@@ -25,6 +25,7 @@
           "voice_enhancement": "Îmbunătățirea vocii",
           "max_duration": "Durata maximă a mesajului",
           "tts_entity": "Motor de sinteză vocală",
+          "tts_voice": "Voce sinteză vocală",
           "quiet_hours": "Activează orele de liniște",
           "quiet_start": "Începutul orelor de liniște",
           "quiet_end": "Sfârșitul orelor de liniște",
@@ -45,6 +46,7 @@
           "normalize": "Face ca înregistrările încete și cele tari să sune la fel.",
           "voice_enhancement": "Aplică reducerea zgomotului microfonului, anularea ecoului, controlul automat al câștigului, filtrul trece-sus și tăierea tăcerii. Dezactivează pentru un audio brut, neprelucrat.",
           "tts_entity": "Entitate TTS opțională pentru anunțurile text. Lasă gol pentru a folosi motorul TTS implicit din Home Assistant.",
+          "tts_voice": "Nume opțional de voce implicită transmis motorului TTS (de exemplu ElsaNeural pe Home Assistant Cloud sau o voce Piper). Lasă gol pentru vocea implicită.",
           "quiet_hours": "Limitează volumul sau omite difuzoarele în intervalul configurat sau cât timp entitatea pentru orele de liniște este activă.",
           "quiet_mode": "Alege dacă se limitează volumul anunțurilor sau se omit difuzoarele afectate în orele de liniște.",
           "quiet_speakers": "Lasă gol pentru a aplica orele de liniște tuturor difuzoarelor.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Îmbunătățirea vocii",
           "max_duration": "Durata maximă a mesajului",
           "tts_entity": "Motor de sinteză vocală",
+          "tts_voice": "Voce sinteză vocală",
           "quiet_hours": "Activează orele de liniște",
           "quiet_start": "Începutul orelor de liniște",
           "quiet_end": "Sfârșitul orelor de liniște",
@@ -97,6 +100,7 @@
           "normalize": "Face ca înregistrările încete și cele tari să sune la fel.",
           "voice_enhancement": "Aplică reducerea zgomotului microfonului, anularea ecoului, controlul automat al câștigului, filtrul trece-sus și tăierea tăcerii. Dezactivează pentru un audio brut, neprelucrat.",
           "tts_entity": "Entitate TTS opțională pentru anunțurile text. Lasă gol pentru a folosi motorul TTS implicit din Home Assistant.",
+          "tts_voice": "Nume opțional de voce implicită transmis motorului TTS (de exemplu ElsaNeural pe Home Assistant Cloud sau o voce Piper). Lasă gol pentru vocea implicită.",
           "quiet_hours": "Limitează volumul sau omite difuzoarele în intervalul configurat sau cât timp entitatea pentru orele de liniște este activă.",
           "quiet_mode": "Alege dacă se limitează volumul anunțurilor sau se omit difuzoarele afectate în orele de liniște.",
           "quiet_speakers": "Lasă gol pentru a aplica orele de liniște tuturor difuzoarelor.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Ore de liniște active"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "Toate difuzoarele"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Ore de liniște"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "Suportul pentru Alexa este dezactivat. Activează-l din opțiunile HA-nnounce pentru a reda anunțuri pe difuzoarele Echo."
+    },
+    "chime_none_only": {
+      "message": "Alege un sunet de atenționare sau furnizează un mesaj, un fișier ori o adresă URL de redat."
     }
   },
   "services": {
     "announce": {
       "name": "Anunță",
-      "description": "Redă pe difuzoare un mesaj text, un fișier audio sau o adresă URL, cu sunetul și volumul anunțurilor.",
+      "description": "Redă pe difuzoare un mesaj text, un fișier audio, o adresă URL sau doar un sunet de atenționare, cu sunetul și volumul anunțurilor.",
       "fields": {
         "message": {
           "name": "Mesaj",
@@ -217,13 +234,25 @@
           "name": "Limbă",
           "description": "Cod de limbă opțional transmis motorului de sinteză vocală."
         },
+        "tts_options": {
+          "name": "Opțiuni TTS",
+          "description": "Opțiuni opționale specifice motorului TTS (de exemplu voice: ElsaNeural). Înlocuiește vocea TTS implicită."
+        },
         "volume": {
           "name": "Volum",
           "description": "Volumul în timpul redării. Gol folosește setarea integrării."
         },
         "chime": {
           "name": "Sunet de atenționare",
-          "description": "Sunetul de dinaintea mesajului audio. Gol folosește setarea integrării."
+          "description": "Sunetul de dinaintea mesajului audio, sau singur când nu sunt setate mesaj, fișier sau URL. Gol folosește setarea integrării."
+        },
+        "repeat": {
+          "name": "Repetări",
+          "description": "De câte ori se redă anunțul (de la 1 la 5)."
+        },
+        "wait": {
+          "name": "Așteaptă finalizarea",
+          "description": "Așteaptă ca toate difuzoarele să termine redarea și să restabilească volumul înainte de finalizarea acțiunii."
         },
         "force": {
           "name": "Ignoră orele de liniște",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Volum",
           "description": "Volumul în timpul redării. Gol folosește setarea integrării."
+        },
+        "repeat": {
+          "name": "Repetări",
+          "description": "De câte ori se redă anunțul (de la 1 la 5)."
+        },
+        "wait": {
+          "name": "Așteaptă finalizarea",
+          "description": "Așteaptă ca toate difuzoarele să termine redarea și să restabilească volumul înainte de finalizarea acțiunii."
         },
         "force": {
           "name": "Ignoră orele de liniște",

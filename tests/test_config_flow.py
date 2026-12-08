@@ -66,6 +66,7 @@ async def test_options_flow_saves_and_reloads(hass: HomeAssistant, players, setu
             "quiet_speakers": ["media_player.kitchen"],
             "quiet_entity": "input_boolean.sleep_mode",
             "tts_entity": "tts.piper",
+            "tts_voice": "  ElsaNeural  ",
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -83,6 +84,7 @@ async def test_options_flow_saves_and_reloads(hass: HomeAssistant, players, setu
     assert settings.quiet_speakers == ("media_player.kitchen",)
     assert settings.quiet_entity == "input_boolean.sleep_mode"
     assert settings.tts_entity == "tts.piper"
+    assert settings.tts_voice == "ElsaNeural"
 
 
 async def test_custom_chime_validation(

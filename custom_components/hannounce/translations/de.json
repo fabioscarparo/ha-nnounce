@@ -25,6 +25,7 @@
           "voice_enhancement": "Sprachverbesserung",
           "max_duration": "Maximale Länge",
           "tts_entity": "Text-zu-Sprache-Dienst (TTS)",
+          "tts_voice": "Text-zu-Sprache-Stimme",
           "quiet_hours": "Ruhezeiten aktivieren",
           "quiet_start": "Beginn der Ruhezeit",
           "quiet_end": "Ende der Ruhezeit",
@@ -45,6 +46,7 @@
           "normalize": "Lässt leise und laute Aufnahmen gleich laut klingen.",
           "voice_enhancement": "Aktiviert Mikrofon-Rauschunterdrückung, Echokompensation, automatische Verstärkung, Hochpassfilter und Stille-Schnitt. Ausschalten für unbearbeitetes Audio.",
           "tts_entity": "Optionale TTS-Entität für Textdurchsagen. Leer verwendet den Standard-TTS-Dienst von Home Assistant.",
+          "tts_voice": "Optionaler Standard-Stimmenname für den TTS-Dienst (z. B. ElsaNeural bei Home Assistant Cloud oder eine Piper-Stimme). Leer verwendet die Standardstimme.",
           "quiet_hours": "Begrenzt die Lautstärke oder überspringt Lautsprecher während des Zeitplans oder solange die Ruhezeit-Entität aktiv ist.",
           "quiet_mode": "Wähle, ob die Lautstärke während der Ruhezeit begrenzt oder betroffene Lautsprecher übersprungen werden.",
           "quiet_speakers": "Leer lassen, um die Ruhezeit auf alle Lautsprecher anzuwenden.",
@@ -77,6 +79,7 @@
           "voice_enhancement": "Sprachverbesserung",
           "max_duration": "Maximale Länge",
           "tts_entity": "Text-zu-Sprache-Dienst (TTS)",
+          "tts_voice": "Text-zu-Sprache-Stimme",
           "quiet_hours": "Ruhezeiten aktivieren",
           "quiet_start": "Beginn der Ruhezeit",
           "quiet_end": "Ende der Ruhezeit",
@@ -97,6 +100,7 @@
           "normalize": "Lässt leise und laute Aufnahmen gleich laut klingen.",
           "voice_enhancement": "Aktiviert Mikrofon-Rauschunterdrückung, Echokompensation, automatische Verstärkung, Hochpassfilter und Stille-Schnitt. Ausschalten für unbearbeitetes Audio.",
           "tts_entity": "Optionale TTS-Entität für Textdurchsagen. Leer verwendet den Standard-TTS-Dienst von Home Assistant.",
+          "tts_voice": "Optionaler Standard-Stimmenname für den TTS-Dienst (z. B. ElsaNeural bei Home Assistant Cloud oder eine Piper-Stimme). Leer verwendet die Standardstimme.",
           "quiet_hours": "Begrenzt die Lautstärke oder überspringt Lautsprecher während des Zeitplans oder solange die Ruhezeit-Entität aktiv ist.",
           "quiet_mode": "Wähle, ob die Lautstärke während der Ruhezeit begrenzt oder betroffene Lautsprecher übersprungen werden.",
           "quiet_speakers": "Leer lassen, um die Ruhezeit auf alle Lautsprecher anzuwenden.",
@@ -125,12 +129,22 @@
     }
   },
   "entity": {
+    "binary_sensor": {
+      "quiet_hours_active": {
+        "name": "Ruhezeit aktiv"
+      }
+    },
     "camera": {
       "intercom": {
         "name": "{speaker}"
       },
       "intercom_all": {
         "name": "Alle Lautsprecher"
+      }
+    },
+    "switch": {
+      "quiet_hours": {
+        "name": "Ruhezeit"
       }
     }
   },
@@ -190,12 +204,15 @@
     },
     "alexa_disabled": {
       "message": "Die Alexa-Unterstützung ist deaktiviert. Aktiviere sie in den HA-nnounce-Optionen, um Durchsagen auf Echo-Lautsprechern abzuspielen."
+    },
+    "chime_none_only": {
+      "message": "Wähle einen Signalton aus oder gib eine Nachricht, Datei oder URL zum Abspielen an."
     }
   },
   "services": {
     "announce": {
       "name": "Durchsage abspielen",
-      "description": "Spielt eine Textnachricht, Audiodatei oder URL auf Lautsprechern mit dem Signalton und der Lautstärke für Durchsagen ab.",
+      "description": "Spielt eine Textnachricht, Audiodatei, URL oder einen einzelnen Signalton auf Lautsprechern mit dem Signalton und der Lautstärke für Durchsagen ab.",
       "fields": {
         "message": {
           "name": "Nachricht",
@@ -217,13 +234,25 @@
           "name": "Sprache",
           "description": "Optionaler Sprachcode für den Text-zu-Sprache-Dienst."
         },
+        "tts_options": {
+          "name": "TTS-Optionen",
+          "description": "Optionale dienstspezifische Optionen für TTS (z. B. voice: ElsaNeural). Überschreibt die Standard-TTS-Stimme."
+        },
         "volume": {
           "name": "Lautstärke",
           "description": "Lautstärke während der Wiedergabe. Leer verwendet die Einstellung der Integration."
         },
         "chime": {
           "name": "Signalton",
-          "description": "Signalton vor dem Audio. Leer verwendet die Einstellung der Integration."
+          "description": "Signalton vor dem Audio oder allein, wenn weder Nachricht noch Datei oder URL angegeben ist. Leer verwendet die Einstellung der Integration."
+        },
+        "repeat": {
+          "name": "Wiederholungen",
+          "description": "Wie oft die Durchsage abgespielt wird (1 bis 5)."
+        },
+        "wait": {
+          "name": "Bis zum Ende warten",
+          "description": "Wartet, bis alle Lautsprecher fertig abgespielt und die Lautstärke wiederhergestellt haben, bevor die Aktion abgeschlossen wird."
         },
         "force": {
           "name": "Ruhezeiten ignorieren",
@@ -238,6 +267,14 @@
         "volume": {
           "name": "Lautstärke",
           "description": "Lautstärke während der Wiedergabe. Leer verwendet die Einstellung der Integration."
+        },
+        "repeat": {
+          "name": "Wiederholungen",
+          "description": "Wie oft die Durchsage abgespielt wird (1 bis 5)."
+        },
+        "wait": {
+          "name": "Bis zum Ende warten",
+          "description": "Wartet, bis alle Lautsprecher fertig abgespielt und die Lautstärke wiederhergestellt haben, bevor die Aktion abgeschlossen wird."
         },
         "force": {
           "name": "Ruhezeiten ignorieren",

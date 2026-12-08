@@ -33,10 +33,11 @@ HA-nnounce turns Home Assistant `media_player` entities into a local, whole-home
 - **UI:** Dedicated sidebar panel and `custom:hannounce-card` (no dashboard resource to add, visual editor, separated area shortcuts & compact speaker dialog for large homes, voice or text-to-speech mode, quiet hours indicators, chime preview, EN/IT/DE/FR/ES/NL/RO, light/dark themes).
 - **Audio pipeline:** Local `ffmpeg` processing with optional voice enhancement (microphone DSP, high-pass filter, silence trimming) and EBU R128 loudness normalization, synthesized or custom audio chimes, and MP3 encoding.
 - **Playback control:** Dedicated announcement volume (where supported) or temporary volume/mute override with automatic restoration, optional best-effort playback resume for direct streams/URLs on non-announce speakers, plus configurable quiet hours (volume cap or speaker skip).
-- **Text-to-speech mode:** Uses Home Assistant's configured TTS engine (Piper, PicoTTS, HA Cloud, Google Translate...) and routes the generated audio through HA-nnounce's chime, volume, and quiet hours pipeline.
+- **Text-to-speech mode:** Uses Home Assistant's configured TTS engine (Piper, PicoTTS, HA Cloud, Google Translate...) with optional default voice / `tts_options` support, routing generated audio through HA-nnounce's chime, volume, and quiet hours pipeline.
+- **Native Home Assistant entities:** Exposes `notify.ha_nnounce` (standard `notify.send_message` target with optional title), `switch.ha_nnounce_quiet_hours` (persistent manual Do Not Disturb toggle), and `binary_sensor.ha_nnounce_quiet_hours_active` (live quiet status with active reason).
 - **Two-way audio intercom (Labs):** Exposes speakers as WebRTC intercom cameras via `aiortc` for Home Assistant's native *Start talking* UI (translated in all 7 supported languages).
 - **Optional Amazon Alexa / Echo support (experimental):** Opt-in delivery to Echo devices via `alexa_devices` or HACS `alexa_media` using on-demand 48 kbps / 24 kHz SSML `<audio>` (requires an external HTTPS URL).
-- **Automations & history:** `hannounce.announce` (voice file, URL, or TTS text) and `hannounce.replay` actions with native Home Assistant targets (entities, areas, floors, devices, labels) and quiet hours override (`force`), `hannounce_announced` event, diagnostics download, and 1-hour retention in the Media panel.
+- **Automations & history:** `hannounce.announce` (voice file, URL, TTS text, or standalone chime) and `hannounce.replay` actions with native Home Assistant targets (entities, areas, floors, devices, labels), `repeat` (1-5), `wait: true`, `tts_options`, and quiet hours override (`force`), `hannounce_announced` event, diagnostics download, and 1-hour retention in the Media panel.
 
 ## Architecture
 
@@ -119,7 +120,8 @@ Add **HA-nnounce** with the button above, or from **Settings > Devices & service
 | Voice enhancement | On | Applies microphone noise suppression, echo cancellation, auto gain, high-pass filter, and silence trimming. Turn off for raw, unprocessed audio. |
 | Longest message | 60s | Auto-stop recording limit. |
 | Text-to-speech engine | Default HA TTS | Optional `tts.*` entity for text announcements (leave empty to use Home Assistant's default engine). |
-| Quiet hours | Off (`22:00`-`07:00`) | Limit announcement volume (default `25%`) or skip selected speakers during the schedule or while an optional `input_boolean`/`binary_sensor` is `on`. |
+| Text-to-speech voice | Empty | Optional default voice name passed in TTS options (for example `ElsaNeural` on Home Assistant Cloud or a Piper voice). |
+| Quiet hours | Off (`22:00`-`07:00`) | Limit announcement volume (default `25%`) or skip selected speakers during the schedule, while an optional `input_boolean`/`binary_sensor` is `on`, or whenever `switch.ha_nnounce_quiet_hours` is `on`. |
 | Sidebar panel | On | Adds the Announcements panel to the sidebar. |
 | Intercom cameras (Labs) | Off | Creates WebRTC intercom cameras (installs `aiortc` on first use). |
 | Amazon Alexa / Echo support (experimental) | Off | Enables Echo speakers via `alexa_devices` (`notify.send_message`) or `alexa_media` (`notify.alexa_media`) using SSML `<audio>`. Requires an external HTTPS URL. |
@@ -160,11 +162,17 @@ Browser recording requires a secure context:
 | iOS app 2026.10.3+ over HTTP | Supported with intercom enabled (untested on physical iPhone). |
 | Android app over HTTP | Not yet supported; HTTPS required. |
 
-## Automations & Events
+## Automations, Entities & Events
+
+### Entities
+
+- **`notify.ha_nnounce`:** Standard Home Assistant `notify` entity (`notify.send_message`, supports optional `title`). Speaks notifications on all configured speakers through HA-nnounce's TTS, chime, volume, and quiet hours pipeline, compatible with Alarmo, Frigate, and standard notification blueprints.
+- **`switch.ha_nnounce_quiet_hours`:** Manual Quiet Hours (Do Not Disturb) switch, persisted across restarts. Turning it on immediately enforces the configured quiet mode (`cap_volume` or `skip`) even when the schedule is off or outside its window.
+- **`binary_sensor.ha_nnounce_quiet_hours_active`:** Live status of quiet hours (`on` / `off`), with attributes `mode`, `volume`, `speakers`, and `reason` (`manual`, `entity`, `schedule`, or `null`).
 
 ### `hannounce.announce`
 
-Send a text message (via HA's TTS engine), a local file (must be in `allowlist_external_dirs`), or a URL. Supports native Home Assistant targets (`entity_id`, `area_id`, `floor_id`, `device_id`, `label_id`) and `force: true` to bypass quiet hours:
+Send a text message (via HA's TTS engine), a local file (must be in `allowlist_external_dirs`), a URL, or a standalone chime (`chime` with no audio source). Supports native Home Assistant targets (`entity_id`, `area_id`, `floor_id`, `device_id`, `label_id`), `tts_options` (e.g. `voice`), `repeat` (`1`-`5`), `wait: true` (wait until every speaker finishes and restores volume), and `force: true` to bypass quiet hours:
 
 ```yaml
 action: hannounce.announce
@@ -172,24 +180,41 @@ target:
   area_id: kitchen
 data:
   message: Dinner is ready!
+  tts_options:
+    voice: ElsaNeural
   volume: 50
   chime: custom
+  repeat: 2
+  wait: true
   force: false
+```
+
+Chime-only alert (no speech or file needed):
+
+```yaml
+action: hannounce.announce
+target:
+  entity_id: media_player.kitchen
+data:
+  chime: three_tone
 ```
 
 ### `hannounce.replay`
 
-Replay the last announcement (omit `target` to reuse the original speakers; set `force: true` to ignore quiet hours):
+Replay the last announcement (omit `target` to reuse the original speakers; supports `repeat`, `wait`, and `force`):
 
 ```yaml
 action: hannounce.replay
 target:
   entity_id: media_player.bedroom
+data:
+  repeat: 1
+  wait: true
 ```
 
 ### Event: `hannounce_announced`
 
-Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, incl. chime), `source` (`upload` | `tts` | `intercom` | `service`), and `user_id` (empty for intercom).
+Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, incl. chime), `source` (`upload` | `tts` | `intercom` | `service` | `notify`), and `user_id` (empty for intercom and notify).
 
 ## Technical Notes & Limitations
 
@@ -201,7 +226,7 @@ Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, 
 
 See [tools/README.md](tools/README.md).
 
-- **Backend tests:** `pip install -r requirements_test.txt && pytest` (61 tests via `pytest-homeassistant`).
+- **Backend tests:** `pip install -r requirements_test.txt && pytest` (69 tests via `pytest-homeassistant`).
 - **Frontend tests:** `node --test tools/tests/*.test.mjs`.
 
 Released under the [MIT License](LICENSE).
