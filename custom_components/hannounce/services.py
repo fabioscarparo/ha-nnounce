@@ -55,7 +55,7 @@ from .const import (
     SERVICE_ANNOUNCE,
     SERVICE_REPLAY,
 )
-from .settings import async_check_allowed_file
+from .settings import async_check_allowed_file, without_groups
 
 TARGET_KEYS = (
     ATTR_ENTITY_ID,
@@ -134,7 +134,7 @@ def _resolve_targets(
     raw_entities = data.get(ATTR_ENTITY_ID)
     if raw_entities:
         if raw_entities == ENTITY_MATCH_ALL or raw_entities == [ENTITY_MATCH_ALL]:
-            targets.extend(runtime.speakers())
+            targets.extend(runtime.all_speakers())
         else:
             entity_list = (
                 [raw_entities] if isinstance(raw_entities, str) else list(raw_entities)
@@ -148,8 +148,12 @@ def _resolve_targets(
     if any(data.get(key) for key in INDIRECT_TARGET_KEYS):
         selected = async_extract_referenced_entity_ids(hass, TargetSelection(data))
         indirect = selected.indirectly_referenced
+        # An area or label holding a group and its members plays on the members only
         targets.extend(
-            entity_id for entity_id in runtime.speakers() if entity_id in indirect
+            without_groups(
+                hass,
+                [entity_id for entity_id in runtime.speakers() if entity_id in indirect],
+            )
         )
 
     return list(dict.fromkeys(targets))
@@ -162,7 +166,7 @@ def async_setup(hass: HomeAssistant) -> None:
     async def announce(call: ServiceCall) -> ServiceResponse:
         runtime = _runtime(hass)
         announcer = runtime.announcer
-        targets = _resolve_targets(hass, runtime, call.data, runtime.speakers())
+        targets = _resolve_targets(hass, runtime, call.data, runtime.all_speakers())
         volume = (
             call.data[CONF_VOLUME] / 100
             if CONF_VOLUME in call.data

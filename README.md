@@ -219,6 +219,7 @@ Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, 
 ## Technical Notes & Limitations
 
 - **Synchronization:** Selecting multiple individual speakers starts playback roughly simultaneously but is not synced. Use native speaker groups (Google Home, Sonos, or HA `media_player` groups) for synchronized audio.
+- **Speaker groups and "all speakers":** When a message goes to every speaker (`notify.ha_nnounce`, actions without a target or with `entity_id: all`, *All* in the card, the *All speakers* intercom), groups are left out as long as single speakers exist, so no speaker gets the message twice. The same applies to an area or label that holds both a group and its members. To play on a group, choose it by name.
 - **Retention & Privacy:** Audio is processed by Home Assistant and served to speakers on your local network. With Alexa support on, Echo messages are the exception: Amazon's servers download them from your external HTTPS URL through a signed link. Files and signed URLs expire and are auto-deleted after **1 hour**, and are excluded from HA backups.
 - **Diagnostics:** Download diagnostics from **Settings > Devices & services > HA-nnounce > ⋮ > Download diagnostics** when reporting issues (no URLs, tokens, user IDs, or audio are included).
 
@@ -226,7 +227,7 @@ Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, 
 
 See [tools/README.md](tools/README.md).
 
-- **Backend tests:** `pip install -r requirements_test.txt && pytest` (69 tests via `pytest-homeassistant`).
+- **Backend tests:** `pip install -r requirements_test.txt && pytest` (73 tests via `pytest-homeassistant`).
 - **Frontend tests:** `node --test tools/tests/*.test.mjs`.
 
 Released under the [MIT License](LICENSE).

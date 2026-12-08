@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+
+- **Prevent duplicate playback on speaker groups across backend targets:** Announcements sent to every speaker (`notify.ha_nnounce`, `hannounce.announce` without a target or with `entity_id: all`, and the *All speakers* intercom) as well as area, floor, or label targets now skip speaker groups (Google Cast, Alexa `WHA`, and Home Assistant `group` media players) whenever single speakers exist, matching the dashboard card behavior. Selecting a group explicitly by `entity_id` (or when only groups exist) still plays on that group.
+
 ## 0.5.0
 
 - **Automation enhancements (`hannounce.announce` & `hannounce.replay`):**

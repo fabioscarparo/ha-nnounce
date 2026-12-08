@@ -32,7 +32,7 @@ from .const import (
     ROUTE_TTL,
 )
 from .http import AnnounceAudioView, AnnounceChimeView, AnnounceUploadView
-from .settings import AnnounceSettings, speaker_ids
+from .settings import AnnounceSettings, speaker_ids, without_groups
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -98,6 +98,10 @@ class HannounceData:
     def speakers(self) -> list[str]:
         """Return the speakers offered to the user."""
         return speaker_ids(self.hass, self.settings)
+
+    def all_speakers(self) -> list[str]:
+        """Return where a message for every speaker goes: groups only if nothing else."""
+        return without_groups(self.hass, self.speakers())
 
     def speaker_name(self, entity_id: str) -> str:
         """Return the friendly name of a speaker."""
@@ -385,7 +389,7 @@ class HannounceData:
             return [speaker]
         if route := self._route(key):
             return route.targets
-        return self.speakers()
+        return self.all_speakers()
 
     async def async_play_pcm(
         self, pcm: bytes, key: str, speaker: str | None

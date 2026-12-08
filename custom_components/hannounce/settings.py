@@ -248,6 +248,38 @@ def speaker_ids(hass: HomeAssistant, settings: AnnounceSettings) -> list[str]:
     )
 
 
+def _is_group(entry: er.RegistryEntry | None, device: dr.DeviceEntry | None) -> bool:
+    """Return True for a speaker group: Cast, Alexa (WHA) or Home Assistant group."""
+    return bool(
+        (device and device.model in (CAST_GROUP_MODEL, ALEXA_GROUP_MODEL))
+        or (entry and entry.platform == "group")
+    )
+
+
+def is_group_speaker(hass: HomeAssistant, entity_id: str) -> bool:
+    """Return True if the media player is a group of other speakers."""
+    entry = er.async_get(hass).async_get(entity_id)
+    device = (
+        dr.async_get(hass).async_get(entry.device_id)
+        if entry and entry.device_id
+        else None
+    )
+    return _is_group(entry, device)
+
+
+def without_groups(hass: HomeAssistant, entity_ids: list[str]) -> list[str]:
+    """Return the single speakers, or the groups when there is nothing else.
+
+    "All speakers" must never mean a group next to its own members: they would
+    get the same message twice at once (Cast interrupts it, a Home Assistant
+    group plays it again on every member).
+    """
+    singles = [
+        entity_id for entity_id in entity_ids if not is_group_speaker(hass, entity_id)
+    ]
+    return singles or list(entity_ids)
+
+
 def describe_speakers(hass: HomeAssistant, entity_ids: list[str]) -> list[dict]:
     """Return what the frontend shows for each speaker."""
     entities = er.async_get(hass)
@@ -272,10 +304,7 @@ def describe_speakers(hass: HomeAssistant, entity_ids: list[str]) -> list[dict]:
                 "area": area.name if area else None,
                 "area_id": area.id if area else None,
                 "area_icon": area.icon if area else None,
-                "group": bool(
-                    (device and device.model in (CAST_GROUP_MODEL, ALEXA_GROUP_MODEL))
-                    or (entry and entry.platform == "group")
-                ),
+                "group": _is_group(entry, device),
                 "platform": entry.platform if entry else None,
                 "available": bool(state and state.state != STATE_UNAVAILABLE),
             }

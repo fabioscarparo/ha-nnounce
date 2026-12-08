@@ -54,7 +54,7 @@ class HannounceNotifyEntity(NotifyEntity):
     ) -> None:
         """Speak the message through HA-nnounce's TTS, chime, and quiet-hours pipeline."""
         text = _combine_text(message, title)
-        targets = self._runtime.speakers()
+        targets = self._runtime.all_speakers()
         volume = self._runtime.settings.volume_level
         self._runtime.plan_playback(targets, volume)
         try:
