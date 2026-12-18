@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+
+- **No unnecessary delays with speakers that return after playback:** Some integrations, such as UniFi Protect camera speakers, only return from `play_media` once the audio has finished playing. Previously, HA-nnounce would still wait up to 12 seconds for a `playing` state that would never arrive. This delayed volume restoration, kept `wait: true` from returning and introduced 12-second gaps between repeated announcements. HA-nnounce now detects when playback has already completed and proceeds immediately, eliminating the unnecessary delay.
+
 ## 0.5.1
 
 - **Prevent duplicate playback on speaker groups across backend targets:** Announcements sent to every speaker (`notify.ha_nnounce`, `hannounce.announce` without a target or with `entity_id: all`, and the *All speakers* intercom) as well as area, floor, or label targets now skip speaker groups (Google Cast, Alexa `WHA`, and Home Assistant `group` media players) whenever single speakers exist, matching the dashboard card behavior. Selecting a group explicitly by `entity_id` (or when only groups exist) still plays on that group.
