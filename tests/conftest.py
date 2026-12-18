@@ -56,6 +56,9 @@ class FakePlayers:
     hass: HomeAssistant
     play_seconds: float = 0.1
     calls: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    # Players that answer play_media only once the audio has ended and don't
+    # report the content, like UniFi Protect
+    blocking: set[str] = field(default_factory=set)
     timers: list[asyncio.TimerHandle] = field(default_factory=list)
 
     def calls_for(self, entity_id: str, service: str | None = None) -> list[dict[str, Any]]:
@@ -120,6 +123,11 @@ async def players(hass: HomeAssistant) -> AsyncGenerator[FakePlayers]:
         for entity_id in _entity_ids(call):
             fake.calls.append(("play_media", {**call.data, ATTR_ENTITY_ID: entity_id}))
             state = hass.states.get(entity_id)
+            if entity_id in fake.blocking:
+                hass.states.async_set(entity_id, "playing", dict(state.attributes))
+                await asyncio.sleep(fake.play_seconds)
+                hass.states.async_set(entity_id, "idle", dict(state.attributes))
+                continue
             attributes = {**state.attributes, ATTR_MEDIA_CONTENT_ID: call.data[ATTR_MEDIA_CONTENT_ID]}
             hass.states.async_set(entity_id, "playing", attributes)
 

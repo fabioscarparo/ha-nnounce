@@ -54,7 +54,13 @@ from homeassistant.const import (
     STATE_PLAYING,
     STATE_UNAVAILABLE,
 )
-from homeassistant.core import Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    State,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_state_change_event
@@ -148,6 +154,61 @@ class _PlaybackSnapshot:
     content_type: str
     position: float | None = None
     can_seek: bool = False
+
+
+def _plays_message(state: State, announcement: Announcement) -> bool:
+    """Return True if a speaker that is playing plays this message."""
+    content = state.attributes.get(ATTR_MEDIA_CONTENT_ID)
+    # Players that don't report the content are trusted
+    return not content or announcement.id in str(content)
+
+
+class _PlaybackWatch:
+    """Watch a speaker while play_media runs.
+
+    Some integrations, such as UniFi Protect, return from play_media only once
+    the audio has ended, so the speaker has already played and stopped when the
+    wait for the end of the message would start.
+    """
+
+    def __init__(
+        self, hass: HomeAssistant, entity_id: str, announcement: Announcement
+    ) -> None:
+        """Start watching the speaker."""
+        self._hass = hass
+        self._entity_id = entity_id
+        self._announcement = announcement
+        state = hass.states.get(entity_id)
+        self._playing = state is not None and state.state in PLAYING_STATES
+        self._started = False
+        self._unsub = async_track_state_change_event(
+            hass, [entity_id], self._on_change
+        )
+
+    @callback
+    def _on_change(self, event: Event[EventStateChangedData]) -> None:
+        new_state = event.data["new_state"]
+        playing = new_state is not None and new_state.state in PLAYING_STATES
+        # Only a start counts: a speaker already busy with other media may
+        # report it again before it switches to the message
+        if (
+            playing
+            and not self._playing
+            and _plays_message(new_state, self._announcement)
+        ):
+            self._started = True
+        self._playing = playing
+
+    @callback
+    def stop(self) -> None:
+        """Stop watching."""
+        self._unsub()
+
+    @property
+    def finished(self) -> bool:
+        """Return True if the message started and ended during the call."""
+        state = self._hass.states.get(self._entity_id)
+        return self._started and not (state and state.state in PLAYING_STATES)
 
 
 @dataclass
@@ -824,16 +885,21 @@ class Announcer:
                         played = True
                         await self._async_wait_alexa(announcement)
                     else:
-                        await self.hass.services.async_call(
-                            MEDIA_PLAYER_DOMAIN,
-                            SERVICE_PLAY_MEDIA,
-                            self._media_args(
-                                entity_id, announcement, options.title, extra
-                            ),
-                            blocking=True,
-                        )
+                        watch = _PlaybackWatch(self.hass, entity_id, announcement)
+                        try:
+                            await self.hass.services.async_call(
+                                MEDIA_PLAYER_DOMAIN,
+                                SERVICE_PLAY_MEDIA,
+                                self._media_args(
+                                    entity_id, announcement, options.title, extra
+                                ),
+                                blocking=True,
+                            )
+                        finally:
+                            watch.stop()
                         played = True
-                        await self._async_wait_playback(entity_id, announcement)
+                        if not watch.finished:
+                            await self._async_wait_playback(entity_id, announcement)
             except HomeAssistantError as err:
                 _LOGGER.error("Could not play the message on %s: %s", entity_id, err)
             finally:
@@ -899,18 +965,15 @@ class Announcer:
         finished = False
         changed = asyncio.Event()
 
-        def is_ours(state) -> bool:
-            content = state.attributes.get(ATTR_MEDIA_CONTENT_ID)
-            # Players that don't report the content are trusted
-            return not content or announcement.id in str(content)
-
         @callback
         def on_change(event: Event[EventStateChangedData]) -> None:
             nonlocal seen_playing, finished
             new_state = event.data["new_state"]
             if new_state is None:
                 finished = True
-            elif new_state.state in PLAYING_STATES and is_ours(new_state):
+            elif new_state.state in PLAYING_STATES and _plays_message(
+                new_state, announcement
+            ):
                 seen_playing = True
             elif seen_playing:
                 finished = True
@@ -919,7 +982,11 @@ class Announcer:
         unsub = async_track_state_change_event(self.hass, [entity_id], on_change)
         try:
             state = self.hass.states.get(entity_id)
-            if state and state.state in PLAYING_STATES and is_ours(state):
+            if (
+                state
+                and state.state in PLAYING_STATES
+                and _plays_message(state, announcement)
+            ):
                 seen_playing = True
             while not finished:
                 now = loop.time()

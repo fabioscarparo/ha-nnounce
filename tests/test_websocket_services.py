@@ -1,5 +1,6 @@
 """WebSocket commands of the card and the service actions."""
 
+import asyncio
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -401,6 +402,37 @@ async def test_announce_chime_only_repeat_and_wait(
     )
     assert custom["targets"] == ["media_player.kitchen"]
     assert len(players.calls_for("media_player.kitchen", "play_media")) == 1
+
+
+@needs_ffmpeg
+async def test_speaker_that_answers_after_playing(hass: HomeAssistant, players, setup_integration) -> None:
+    """UniFi Protect answers play_media only once the audio has ended: no extra wait."""
+    await setup_integration()
+    players.blocking.add("media_player.kitchen")
+    players.play_seconds = 0.3
+    with (
+        # Waiting for a playing state that never comes would take a minute
+        patch("custom_components.hannounce.announcer.PLAYBACK_START_TIMEOUT", 60),
+        patch("custom_components.hannounce.announcer.REPEAT_GAP", 0.0),
+    ):
+        response = await asyncio.wait_for(
+            hass.services.async_call(
+                DOMAIN,
+                "announce",
+                {"entity_id": "media_player.kitchen", "chime": "soft", "repeat": 2, "wait": True},
+                blocking=True,
+                return_response=True,
+            ),
+            10,
+        )
+    assert response["targets"] == ["media_player.kitchen"]
+    assert [name for name, data in players.calls if data["entity_id"] == "media_player.kitchen"] == [
+        "volume_set",
+        "play_media",
+        "play_media",
+        "volume_set",
+    ]
+    assert hass.states.get("media_player.kitchen").attributes["volume_level"] == 0.3
 
 
 @needs_ffmpeg
