@@ -16,6 +16,7 @@ from homeassistant.helpers import entity_registry as er  # noqa: E402
 from homeassistant.setup import async_setup_component  # noqa: E402
 
 from custom_components.hannounce.const import DOMAIN, EVENT_ANNOUNCED  # noqa: E402
+from custom_components.hannounce.routes import Route, RouteOwner  # noqa: E402
 
 from .conftest import needs_ffmpeg, ws_call  # noqa: E402
 
@@ -96,12 +97,14 @@ def loopback_ice():
 async def test_talk_through_the_app(hass: HomeAssistant, players, setup_integration, hass_ws_client, socket_enabled, make_wav) -> None:
     """Like the iOS app: an audio-only session, the message goes when it closes."""
     assert await async_setup_component(hass, "labs", {})
-    await setup_integration(intercom=True)
+    entry = await setup_integration(intercom=True)
     client = await hass_ws_client(hass)
 
     # The card chooses where the broadcast intercom sends the next message
     route = (await ws_call(client, {"type": f"{DOMAIN}/route", "targets": ["media_player.desk"], "volume": "keep", "chime": "none"}))["result"]
     assert route["targets"] == ["media_player.desk"]
+    # Someone else chooses other speakers at the same time
+    entry.runtime_data.routes.put(RouteOwner("someone_else", None), Route(["media_player.kitchen"], None, None))
 
     pc = RTCPeerConnection()
     connected = asyncio.Event()
@@ -130,6 +133,7 @@ async def test_talk_through_the_app(hass: HomeAssistant, players, setup_integrat
     (play,) = players.calls_for("media_player.desk", "play_media")
     assert play["media_content_id"] == f"media-source://hannounce/{event.data['id']}.mp3"
     assert players.calls_for("media_player.desk", "volume_set") == []  # "keep"
+    assert players.calls_for("media_player.kitchen") == []
 
 
 @needs_ffmpeg

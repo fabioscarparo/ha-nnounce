@@ -311,3 +311,94 @@ test("a recording that could not be sent stays on the card", async () => {
   const file = await run({ response: refused(400, "play_failed") });
   assert.deepEqual([file.state, file.kept], ["idle", false]);
 });
+
+test("a microphone that opens after a cancel is closed again", async () => {
+  const opening = [];
+  const states = [];
+  const fakeStream = () => {
+    const track = { stopped: false, stop() { this.stopped = true; } };
+    return { track, getTracks: () => [track] };
+  };
+  const saved = Object.fromEntries(["navigator", "window", "MediaRecorder", "requestAnimationFrame"].map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const define = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  define("navigator", { mediaDevices: { getUserMedia: () => new Promise((resolve) => opening.push(resolve)) } });
+  define("window", { addEventListener() {}, removeEventListener() {} });
+  define("MediaRecorder", class { mimeType = "audio/webm"; addEventListener() {} start() {} stop() {} });
+  try {
+    const card = bareCard({
+      _rec: "idle",
+      style: { setProperty() {} },
+      _targets: () => ["media_player.kitchen"],
+      _capturePath: () => "browser",
+      _setRec(state) { this._rec = state; states.push(state); },
+      _startTimer() {},
+      _discard() {},
+    });
+    const first = card._begin();
+    card._cancel();
+    const second = card._begin();
+    const [late, current] = [fakeStream(), fakeStream()];
+    opening[1](current);
+    await second;
+    opening[0](late);
+    await first;
+    assert.equal(late.track.stopped, true);
+    assert.equal(current.track.stopped, false);
+    assert.equal(card._capture.stream, current);
+    assert.deepEqual(states, ["preparing", "idle", "preparing", "recording"]);
+    card._cancel();
+    assert.equal(current.track.stopped, true);
+  } finally {
+    for (const [key, descriptor] of Object.entries(saved)) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete globalThis[key];
+    }
+  }
+});
+
+test("a long press opens the speaker once and doesn't eat the next tap", (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const opened = [];
+  const card = bareCard({ _moreInfo: (id) => opened.push(id) });
+  const listeners = {};
+  card._wireLongPress({ addEventListener: (type, handler) => (listeners[type] = handler) }, ".badge");
+  const fire = (type, { id = "media_player.kitchen", pointerType = "touch" } = {}) =>
+    listeners[type]({ pointerType, preventDefault() {}, target: { closest: () => ({ dataset: { id } }) } });
+
+  // Android sends contextmenu after our timer, and no click
+  fire("pointerdown");
+  context.mock.timers.tick(600);
+  fire("contextmenu");
+  fire("pointerup");
+  assert.deepEqual(opened, ["media_player.kitchen"]);
+  fire("pointerdown");
+  fire("pointerup");
+  assert.equal(card._endLongPress(), false, "the next tap selects the speaker");
+
+  // Or before it, and the click that follows is part of the long press
+  fire("pointerdown");
+  context.mock.timers.tick(300);
+  fire("contextmenu");
+  context.mock.timers.tick(600);
+  assert.equal(opened.length, 2);
+  assert.equal(card._endLongPress(), true);
+
+  // A right click opens it too, "All" has nothing to open
+  fire("pointerdown", { pointerType: "mouse" });
+  fire("contextmenu", { pointerType: "mouse" });
+  fire("pointerdown", { id: "*" });
+  context.mock.timers.tick(600);
+  assert.equal(opened.length, 3);
+});
+
+test("replay uses the volume of the card, once per tap", async () => {
+  const calls = [];
+  const replay = async (volume) => {
+    const card = bareCard({ _targets: () => ["media_player.kitchen"], _volumeValue: () => volume, _names: String, _success() {} });
+    card._hass.callService = async (...args) => { calls.push(args); };
+    await Promise.all([card._replay(), card._replay()]);
+  };
+  await replay("keep");
+  await replay("40");
+  assert.deepEqual(calls.map((args) => args[2]), [{ volume: "keep" }, { volume: 40 }]);
+});

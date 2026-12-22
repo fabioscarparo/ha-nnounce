@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "Das Audio ist leer oder stumm."
     },
+    "play_failed": {
+      "message": "Kein Lautsprecher konnte die Nachricht abspielen: {error}"
+    },
     "audio_error": {
       "message": "Das Audio konnte nicht verarbeitet werden: {error}"
     },

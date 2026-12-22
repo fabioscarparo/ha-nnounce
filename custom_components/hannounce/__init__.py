@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import time as dt_time
@@ -11,8 +10,8 @@ from typing import Any
 
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP, Platform
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import entity_registry as er
@@ -26,17 +25,17 @@ from .announcer import (
     Announcement,
     Announcer,
     PlayOptions,
+    PlayResult,
     QuietHoursError,
     speaker_volume,
 )
 from .const import (
     DOMAIN,
-    INTERCOM_BROADCAST,
     INTERCOM_REQUIREMENT,
     QUIET_MODE_SKIP,
-    ROUTE_TTL,
 )
 from .http import AnnounceAudioView, AnnounceChimeView, AnnounceUploadView
+from .routes import Route, Routes
 from .settings import AnnounceSettings, speaker_ids, without_groups
 
 _LOGGER = logging.getLogger(__name__)
@@ -62,16 +61,6 @@ type HannounceConfigEntry = ConfigEntry[HannounceData]
 
 
 @dataclass
-class Route:
-    """Where the next intercom message of the broadcast camera goes."""
-
-    targets: list[str]
-    volume: float | None
-    chime: str | None
-    expires: float
-
-
-@dataclass
 class HannounceData:
     """Runtime data shared by the views, commands, services and cameras."""
 
@@ -82,7 +71,7 @@ class HannounceData:
     intercom_ready: bool = False
     quiet_manual: bool = False
     platforms: tuple[Platform, ...] = ()
-    routes: dict[str, Route] = field(default_factory=dict)
+    routes: Routes = field(default_factory=Routes)
     _quiet_listeners: list[Callable[[], None]] = field(default_factory=list)
 
     @property
@@ -206,40 +195,33 @@ class HannounceData:
     ) -> tuple[list[str], dict[str, float | None]]:
         """Validate targets and apply quiet hours rules, returning targets and volumes."""
         valid = self.announcer.check_targets(targets)
-        if not force and self.is_quiet_active():
-            if self.settings.quiet_mode == QUIET_MODE_SKIP:
-                valid = [
-                    entity_id
-                    for entity_id in valid
-                    if not self.settings.affects_speaker(entity_id)
-                ]
-                if not valid:
-                    raise QuietHoursError
-                self.announcer.check_delivery(
-                    valid, alexa_support=self.settings.alexa_support
-                )
-                return valid, {entity_id: volume for entity_id in valid}
+        quiet = not force and self.is_quiet_active()
+        if quiet and self.settings.quiet_mode == QUIET_MODE_SKIP:
+            valid = [
+                entity_id
+                for entity_id in valid
+                if not self.settings.affects_speaker(entity_id)
+            ]
+            if not valid:
+                raise QuietHoursError
+            quiet = False
+        valid = self.announcer.check_delivery(
+            valid, alexa_support=self.settings.alexa_support
+        )
+        return valid, {
+            entity_id: self._quiet_volume(entity_id, volume)
+            if quiet and self.settings.affects_speaker(entity_id)
+            else volume
+            for entity_id in valid
+        }
 
-            self.announcer.check_delivery(
-                valid, alexa_support=self.settings.alexa_support
-            )
-            cap = self.settings.quiet_volume_level
-            volumes: dict[str, float | None] = {}
-            for entity_id in valid:
-                if self.settings.affects_speaker(entity_id):
-                    if volume is not None:
-                        volumes[entity_id] = min(volume, cap)
-                    else:
-                        current, _muted = speaker_volume(self.hass, entity_id)
-                        volumes[entity_id] = (
-                            cap if current is not None and current > cap else None
-                        )
-                else:
-                    volumes[entity_id] = volume
-            return valid, volumes
-
-        self.announcer.check_delivery(valid, alexa_support=self.settings.alexa_support)
-        return valid, {entity_id: volume for entity_id in valid}
+    def _quiet_volume(self, entity_id: str, volume: float | None) -> float | None:
+        """Return the volume of a message in quiet hours, None to keep the speaker's."""
+        cap = self.settings.quiet_volume_level
+        if volume is not None:
+            return min(volume, cap)
+        current, _muted = speaker_volume(self.hass, entity_id)
+        return cap if current is not None and current > cap else None
 
     async def async_create_tts(
         self,
@@ -330,7 +312,7 @@ class HannounceData:
         repeat: int = 1,
     ) -> list[str]:
         """Play an announcement in the background, return the speakers used."""
-        valid, speaker_volumes = self.plan_playback(targets, volume, force=force)
+        valid, speaker_volumes = self._plan_message(targets, volume, force=force)
         return self.announcer.async_play(
             announcement,
             valid,
@@ -347,56 +329,46 @@ class HannounceData:
         force: bool = False,
         repeat: int = 1,
         wait: bool = False,
-    ) -> list[str]:
+    ) -> PlayResult:
         """Play an announcement, optionally waiting until every speaker finishes."""
-        valid, speaker_volumes = self.plan_playback(targets, volume, force=force)
-        options = self._play_options(volume, repeat=repeat)
-        if wait:
-            return await self.announcer.async_play_and_wait(
-                announcement,
-                valid,
-                options,
-                speaker_volumes=speaker_volumes,
+        if not wait:
+            return PlayResult(
+                self.play(announcement, targets, volume, force=force, repeat=repeat)
             )
-        return self.announcer.async_play(
+        valid, speaker_volumes = self._plan_message(targets, volume, force=force)
+        return await self.announcer.async_play_and_wait(
             announcement,
             valid,
-            options,
+            self._play_options(volume, repeat=repeat),
             speaker_volumes=speaker_volumes,
         )
 
-    @callback
-    def set_route(
-        self, targets: list[str], volume: float | None, chime: str | None
-    ) -> None:
-        """Choose where the next messages of the broadcast intercom go."""
-        self.routes[INTERCOM_BROADCAST] = Route(
-            targets=targets,
-            volume=volume,
-            chime=chime,
-            expires=time.monotonic() + ROUTE_TTL,
-        )
+    def _plan_message(
+        self, targets: list[str], volume: float | None, *, force: bool
+    ) -> tuple[list[str], dict[str, float | None]]:
+        """Plan the playback and tell in the log which Echo speakers are left out."""
+        valid, speaker_volumes = self.plan_playback(targets, volume, force=force)
+        if skipped := self.announcer.undeliverable(
+            targets, alexa_support=self.settings.alexa_support
+        ):
+            _LOGGER.warning(
+                "Message not sent to %s: Echo speakers need Alexa support in the "
+                "HA-nnounce options and an external HTTPS URL",
+                ", ".join(skipped),
+            )
+        return valid, speaker_volumes
 
-    def _route(self, key: str) -> Route | None:
-        route = self.routes.get(key)
-        if route and route.expires > time.monotonic():
-            return route
-        return None
-
-    def intercom_targets(self, key: str, speaker: str | None) -> list[str]:
+    def intercom_targets(self, speaker: str | None, route: Route | None) -> list[str]:
         """Return where an intercom message goes."""
         if speaker is not None:
             return [speaker]
-        if route := self._route(key):
-            return route.targets
-        return self.all_speakers()
+        return route.targets if route else self.all_speakers()
 
     async def async_play_pcm(
-        self, pcm: bytes, key: str, speaker: str | None
+        self, pcm: bytes, speaker: str | None, route: Route | None
     ) -> list[str]:
         """Encode raw 48 kHz mono PCM from the intercom and play it."""
-        route = self._route(key) if speaker is None else None
-        targets = self.intercom_targets(key, speaker)
+        targets = self.intercom_targets(speaker, route)
         volume = route.volume if route else self.settings.volume_level
         self.plan_playback(targets, volume)
         source = self.announcer.folder / f"in_{self.announcer.new_id()}.pcm"
@@ -408,6 +380,7 @@ class HannounceData:
                 source_kind="intercom",
                 raw_pcm_rate=48000,
                 chime=route.chime if route else None,
+                max_duration=self.settings.max_duration,
             )
         finally:
             await self.hass.async_add_executor_job(source.unlink, True)
@@ -437,6 +410,14 @@ async def async_setup_entry(
     )
     entry.runtime_data = runtime
     hass.data[DOMAIN] = runtime
+
+    async def remove_files(_event: Event) -> None:
+        # Entries are not unloaded when Home Assistant stops
+        await announcer.async_stop()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, remove_files)
+    )
 
     if settings.show_panel:
         await frontend.async_register_panel(hass, runtime.text("panel"))

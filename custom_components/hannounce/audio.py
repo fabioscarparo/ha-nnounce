@@ -217,6 +217,10 @@ async def _run(args: list[str]) -> None:
         process.kill()
         await process.wait()
         raise AudioError("ffmpeg took too long") from err
+    except asyncio.CancelledError:
+        process.kill()
+        await process.wait()
+        raise
     if process.returncode != 0:
         message = stderr.decode(errors="replace").strip().splitlines()
         raise AudioError(message[-1] if message else f"ffmpeg exit {process.returncode}")

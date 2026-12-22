@@ -68,9 +68,12 @@ MAX_DURATION_LIMIT: Final = 300
 # Kept in memory and on a temporary disk folder, then removed
 ANNOUNCEMENT_TTL: Final = 3600
 MAX_ANNOUNCEMENTS: Final = 20
+CLEANUP_INTERVAL: Final = 300
 
 # Waiting for the speaker while it plays
 PLAYBACK_START_TIMEOUT: Final = 12
+# Players that announce over the music, such as Sonos, may never show the message
+ANNOUNCE_START_TIMEOUT: Final = 3
 PLAYBACK_END_GRACE: Final = 6
 
 # URLs
@@ -85,7 +88,7 @@ PANEL_ELEMENT: Final = "hannounce-panel"
 # Intercom (two-way audio camera, Home Assistant Labs)
 INTERCOM_REQUIREMENT: Final = "aiortc==1.16.0"
 INTERCOM_BROADCAST: Final = "broadcast"
-ROUTE_TTL: Final = 120
+ROUTE_TTL: Final = 120  # seconds between choosing the speakers and talking
 INTERCOM_GAP: Final = 0.8  # seconds without audio that close one message
 
 EVENT_ANNOUNCED: Final = f"{DOMAIN}_announced"

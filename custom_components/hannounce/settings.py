@@ -8,6 +8,7 @@ from datetime import time
 from pathlib import Path
 from typing import Any
 
+import voluptuous as vol
 from homeassistant.components.media_player import (
     DOMAIN as MEDIA_PLAYER_DOMAIN,
 )
@@ -73,8 +74,23 @@ from .const import (
     QUIET_MODES,
 )
 
+# A volume in percent, or "keep" for the one each speaker has
+VOLUME_KEEP = "keep"
+VOLUME_SCHEMA = vol.Any(
+    VOLUME_KEEP, vol.All(vol.Coerce(float), vol.Range(min=0, max=100))
+)
+
 CAST_GROUP_MODEL = "Google Cast Group"
 ALEXA_GROUP_MODEL = "WHA"
+
+
+def parse_volume(
+    value: str | float | None, default: float | None
+) -> float | None:
+    """Return a checked volume as 0..1, None to keep the one of the speaker."""
+    if value is None:
+        return default
+    return None if value == VOLUME_KEEP else float(value) / 100
 
 
 def parse_clock(value: str | None) -> time | None:

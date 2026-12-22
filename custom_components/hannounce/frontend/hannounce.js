@@ -1031,6 +1031,8 @@ const STYLES = `
   .icon-button:disabled { color: var(--disabled-text-color, #bdbdbd); }
   .icon-button > * { position: relative; }
 
+  .alert-slot:empty { display: none; }
+
   /* Speakers: separated area strip, chips, compact selector row & dialog checklist */
   .picker { display: flex; flex-direction: column; gap: var(--ha-space-2, 8px); }
   .area-strip {
@@ -1064,8 +1066,8 @@ const STYLES = `
   .area-chip ha-icon { position: relative; flex: none; color: var(--secondary-text-color); }
   .area-chip[aria-checked="true"] ha-icon, .area-chip[aria-checked="mixed"] ha-icon { color: var(--tile-color); }
   .area-chip span { position: relative; white-space: nowrap; }
-  .area-chip .count { font-size: var(--ha-font-size-xs, 10px); color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
-  .area-chip[aria-checked="true"] .count { color: var(--tile-color); }
+  .area-chip .count { font-size: var(--ha-font-size-s, 12px); color: var(--secondary-text-color); font-variant-numeric: tabular-nums; }
+  .area-chip[aria-checked="true"] .count, .area-chip[aria-checked="mixed"] .count { color: inherit; }
   .area-chip:focus-visible { box-shadow: 0 0 0 2px var(--tile-color); }
   .area-chip:disabled { color: var(--disabled-text-color, #bdbdbd); border-style: dashed; cursor: default; }
   .area-chip:disabled ha-icon, .area-chip:disabled .count { color: var(--disabled-text-color, #bdbdbd); }
@@ -1223,7 +1225,6 @@ const STYLES = `
   /* Card features: 42px rows */
   .features { display: flex; flex-direction: column; gap: var(--ha-space-3, 12px); }
   .features:empty, .features:not(:has(> :not([hidden]))) { display: none; }
-  .buttons { display: flex; gap: var(--ha-space-3, 12px); }
   .features > .button, .options > .button, .button.tts-send { flex: none; width: 100%; }
   .button {
     position: relative; overflow: hidden; z-index: 0; flex: 1 1 0; min-width: 0; height: 42px;
@@ -1243,6 +1244,8 @@ const STYLES = `
   .button.primary:disabled::before { background: var(--ha-color-fill-disabled-loud-resting, var(--divider-color, rgba(0, 0, 0, 0.12))); }
   .button > * { position: relative; }
   .button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .buttons { display: flex; gap: var(--ha-space-2, 8px); }
+  .buttons .button { flex: 1 1 auto; padding: 0 8px; }
 
   /* Volume, like ha-control-slider */
   .volume { display: flex; flex-direction: column; gap: var(--ha-space-2, 8px); }
@@ -1253,16 +1256,16 @@ const STYLES = `
     position: relative; display: inline-flex; align-items: center; gap: 4px; flex: none; max-width: 48%;
     padding: 1px 8px; border-radius: var(--ha-border-radius-pill, 9999px); overflow: hidden;
     font-size: var(--ha-font-size-s, 12px); font-weight: var(--ha-font-weight-medium, 500);
-    line-height: 16px; color: var(--indigo-color, #3f51b5); --mdc-icon-size: 14px;
+    line-height: 16px; color: var(--primary-text-color); --mdc-icon-size: 14px;
   }
-  .quiet-pill::before { content: ""; position: absolute; inset: 0; background: var(--indigo-color, #3f51b5); opacity: 0.14; pointer-events: none; }
-  .quiet-pill ha-icon { position: relative; flex: none; color: var(--indigo-color, #3f51b5); }
+  .quiet-pill::before { content: ""; position: absolute; inset: 0; background: var(--indigo-color, #3f51b5); opacity: 0.2; pointer-events: none; }
+  .quiet-pill ha-icon { position: relative; flex: none; }
   .quiet-pill span { position: relative; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .slider { position: relative; flex: none; min-width: 0; height: 42px; border-radius: var(--gha-radius); overflow: hidden; }
   .slider::before { content: ""; position: absolute; inset: 0; background: var(--tile-color); opacity: 0.2; }
   .slider .fill { position: absolute; inset: 0 auto 0 0; width: var(--fill, 50%); background: var(--tile-color); }
   .slider .fill::after { content: ""; position: absolute; top: 50%; right: 8px; width: 4px; height: 16px; margin-top: -8px; border-radius: 2px; background: var(--text-primary-color, #fff); opacity: 0.8; }
-  .slider .cap-mark { position: absolute; top: 0; bottom: 0; left: var(--cap, 25%); width: 2px; background: var(--indigo-color, #3f51b5); opacity: 0.75; pointer-events: none; }
+  .slider .cap-mark { position: absolute; top: 0; bottom: 0; left: var(--cap, 25%); width: 2px; background: var(--primary-text-color); box-shadow: 0 0 0 1px var(--card-background-color, #fff); pointer-events: none; }
   .slider .label { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: var(--ha-font-size-s, 12px); letter-spacing: 0.4px; color: var(--secondary-text-color); pointer-events: none; }
   .slider input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
   .slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 1px; height: 42px; }
@@ -1302,8 +1305,9 @@ const STYLES = `
   .option[aria-checked="true"]::before { opacity: 1; }
   .option:focus-visible { box-shadow: 0 0 0 2px var(--tile-color); }
   .option span { position: relative; display: block; padding: 0 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .row { display: flex; align-items: center; gap: var(--ha-space-4, 16px); min-height: 42px; }
+  .row { display: flex; align-items: center; gap: var(--ha-space-4, 16px); min-height: 42px; cursor: pointer; }
   .row .text { flex: 1; min-width: 0; }
+  .row .label, .row .helper { display: block; }
   .row .label { font-size: var(--ha-font-size-m, 14px); line-height: 20px; }
   .row .helper { font-size: var(--ha-font-size-s, 12px); line-height: 16px; color: var(--secondary-text-color); margin-top: 2px; }
   .switch { position: relative; flex: none; width: 36px; height: 20px; border-radius: 10px; outline: none; }
@@ -1343,6 +1347,12 @@ const STYLES = `
     @keyframes sheet-in { from { transform: translateY(40px); opacity: 0; } }
   }
 
+  /* Not enough room for three labels in every language: the icons say it */
+  @container (max-width: 330px) {
+    .buttons .play, .buttons .discard { flex: 0 1 56px; min-width: 42px; }
+    .buttons .play span, .buttons .discard span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+    .buttons .send { flex: 1 0 auto; }
+  }
   @container (max-width: 320px) {
     .mic { width: 76px; height: 76px; --mdc-icon-size: 34px; }
     .badge { padding: 0 12px 0 8px; }
@@ -1351,6 +1361,9 @@ const STYLES = `
   @container (max-width: 280px) {
     .tile { gap: 8px; }
     .actions .icon-button { width: 36px; height: 36px; --mdc-icon-size: 20px; }
+  }
+  @container (max-width: 200px) {
+    .buttons .send ha-icon { display: none; }
   }
   @media (prefers-reduced-motion: reduce) {
     * { animation-duration: 1ms !important; transition-duration: 1ms !important; }
@@ -1853,14 +1866,14 @@ export class HannounceCard extends Base {
         </div>
         <div class="segmented" role="radiogroup" aria-labelledby="chime-label"></div>
       </div>
-      <div class="row">
-        <div class="text"><div class="label keep-label" id="keep-label"></div><div class="helper keep-helper"></div></div>
-        <button class="switch keep" type="button" role="switch" aria-labelledby="keep-label"></button>
-      </div>
-      <div class="row">
-        <div class="text"><div class="label review-label" id="review-label"></div></div>
+      <label class="row">
+        <span class="text"><span class="label keep-label" id="keep-label"></span><span class="helper keep-helper" id="keep-helper"></span></span>
+        <button class="switch keep" type="button" role="switch" aria-labelledby="keep-label" aria-describedby="keep-helper"></button>
+      </label>
+      <label class="row">
+        <span class="text"><span class="label review-label" id="review-label"></span></span>
         <button class="switch review-switch" type="button" role="switch" aria-labelledby="review-label"></button>
-      </div>
+      </label>
       <button class="button upload" type="button"><ha-icon icon="mdi:file-music-outline"></ha-icon><span></span></button>
     `;
     return {
@@ -1948,58 +1961,15 @@ export class HannounceCard extends Base {
       }
       const row = ev.target.closest(".list-item[data-id]");
       if (!row || row.disabled) return;
-      if (this._longPressed) {
-        this._longPressed = false;
-        return;
-      }
-      this._toggleSpeaker(row.dataset.id);
+      if (!this._endLongPress()) this._toggleSpeaker(row.dataset.id);
     });
-    el.speakersList.addEventListener("contextmenu", (ev) => {
-      const row = ev.target.closest(".list-item[data-id]");
-      if (!row) return;
-      ev.preventDefault();
-      this._moreInfo(row.dataset.id);
-    });
-    el.speakersList.addEventListener("pointerdown", (ev) => {
-      const row = ev.target.closest(".list-item[data-id]");
-      if (!row || ev.pointerType === "mouse") return;
-      clearTimeout(this._pressTimer);
-      this._pressTimer = setTimeout(() => {
-        this._longPressed = true;
-        this._moreInfo(row.dataset.id);
-      }, LONG_PRESS_MS);
-    });
-    for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
-      el.speakersList.addEventListener(type, () => clearTimeout(this._pressTimer));
-    }
+    this._wireLongPress(el.speakersList, ".list-item[data-id]");
 
     el.badges.addEventListener("click", (ev) => {
       const badge = ev.target.closest(".badge[data-id]");
-      if (!badge) return;
-      if (this._longPressed) {
-        this._longPressed = false;
-        return;
-      }
-      this._toggleSpeaker(badge.dataset.id);
+      if (badge && !this._endLongPress()) this._toggleSpeaker(badge.dataset.id);
     });
-    el.badges.addEventListener("contextmenu", (ev) => {
-      const badge = ev.target.closest(".badge[data-id]");
-      if (!badge || badge.dataset.id === "*") return;
-      ev.preventDefault();
-      this._moreInfo(badge.dataset.id);
-    });
-    el.badges.addEventListener("pointerdown", (ev) => {
-      const badge = ev.target.closest(".badge[data-id]");
-      if (!badge || badge.dataset.id === "*" || ev.pointerType === "mouse") return;
-      clearTimeout(this._pressTimer);
-      this._pressTimer = setTimeout(() => {
-        this._longPressed = true;
-        this._moreInfo(badge.dataset.id);
-      }, LONG_PRESS_MS);
-    });
-    for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
-      el.badges.addEventListener(type, () => clearTimeout(this._pressTimer));
-    }
+    this._wireLongPress(el.badges, ".badge[data-id]");
 
     el.mic.addEventListener("pointerdown", (ev) => this._micDown(ev));
     el.mic.addEventListener("pointerup", (ev) => this._micUp(ev));
@@ -2744,6 +2714,44 @@ export class HannounceCard extends Base {
     this._renderVolume();
   }
 
+  // A long press or a right click on a speaker opens it. A long press on a touch
+  // screen may also send contextmenu, before or after our timer: the first wins.
+  _wireLongPress(container, selector) {
+    const open = (id) => {
+      clearTimeout(this._pressTimer);
+      if (this._longPressed) return;
+      this._longPressed = this._touching;
+      this._moreInfo(id);
+    };
+    const speakerAt = (ev) => {
+      const id = ev.target.closest(selector)?.dataset.id;
+      return id === "*" ? undefined : id;
+    };
+    container.addEventListener("pointerdown", (ev) => {
+      clearTimeout(this._pressTimer);
+      this._touching = ev.pointerType !== "mouse";
+      this._longPressed = false; // the last long press may have ended without a click
+      const id = speakerAt(ev);
+      if (id && this._touching) this._pressTimer = setTimeout(() => open(id), LONG_PRESS_MS);
+    });
+    for (const type of ["pointerup", "pointercancel", "pointerleave"]) {
+      container.addEventListener(type, () => clearTimeout(this._pressTimer));
+    }
+    container.addEventListener("contextmenu", (ev) => {
+      const id = speakerAt(ev);
+      if (!id) return;
+      ev.preventDefault();
+      open(id);
+    });
+  }
+
+  // True for the click that ends a long press, which must not select the speaker
+  _endLongPress() {
+    const ended = Boolean(this._longPressed);
+    this._longPressed = false;
+    return ended;
+  }
+
   // Talk button: hold to talk, or tap to start and tap again to send
 
   _micDown(ev) {
@@ -2796,26 +2804,29 @@ export class HannounceCard extends Base {
     this._finishWhenReady = false;
     this._setRec("preparing");
     window.addEventListener("keydown", this._onKey);
+    // Opening the microphone takes a while (the first time it asks for the
+    // permission): meanwhile this start can be cancelled, and followed by another
+    const start = {};
+    this._start = start;
+    const cancelled = () => this._start !== start;
     try {
-      if (path === "app") await this._beginApp(targets);
-      else await this._beginBrowser();
+      if (path === "app") await this._beginApp(targets, cancelled);
+      else await this._beginBrowser(cancelled);
     } catch (err) {
+      if (cancelled()) return;
       window.removeEventListener("keydown", this._onKey);
       this._cleanupCapture();
       this._setRec("idle");
       this._showError(err);
       return;
     }
-    if (this._rec !== "preparing") {
-      this._cleanupCapture(); // cancelled while the microphone was opening
-      return;
-    }
+    if (cancelled()) return;
     this._setRec("recording");
     this._startTimer();
     if (this._finishWhenReady) this._finish();
   }
 
-  async _beginBrowser() {
+  async _beginBrowser(cancelled) {
     const enhance = this._info?.defaults?.voice_enhancement !== false;
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -2825,6 +2836,10 @@ export class HannounceCard extends Base {
         channelCount: 1,
       },
     });
+    if (cancelled()) {
+      stream.getTracks().forEach((track) => track.stop());
+      return;
+    }
     const mimeType = pickMimeType();
     const recorder = new MediaRecorder(stream, mimeType ? { mimeType, audioBitsPerSecond: 64000 } : undefined);
     const chunks = [];
@@ -2858,7 +2873,7 @@ export class HannounceCard extends Base {
     capture.startedAt = performance.now();
   }
 
-  async _beginApp(targets) {
+  async _beginApp(targets, cancelled) {
     const external = this._hass.auth.external;
     const volume = this._volumeValue();
     const route = await this._hass.callWS({
@@ -2867,6 +2882,7 @@ export class HannounceCard extends Base {
       volume: volume === "keep" ? "keep" : Number(volume),
       chime: this._currentChime(),
     });
+    if (cancelled()) return;
     const capture = { kind: "app", startedAt: performance.now() };
     this._capture = capture;
     let reply;
@@ -2877,6 +2893,10 @@ export class HannounceCard extends Base {
       });
     } catch (err) {
       throw new AnnounceError(err?.code === "microphone_denied" ? "mic_denied" : "app", err?.message || err?.code);
+    }
+    if (cancelled()) {
+      external.fireMessage({ type: "webrtc/stream/stop", payload: { session_id: reply?.session_id } });
+      return;
     }
     capture.sessionId = reply?.session_id;
     capture.onStopped = (ev) => {
@@ -2963,6 +2983,7 @@ export class HannounceCard extends Base {
   }
 
   _cancel() {
+    this._start = undefined;
     clearInterval(this._timer);
     window.removeEventListener("keydown", this._onKey);
     const capture = this._capture;
@@ -3200,10 +3221,12 @@ export class HannounceCard extends Base {
   }
 
   async _replay() {
+    if (this._replaying) return; // a double tap is one replay
+    this._replaying = true;
     // The integration's own action, so it shows in the logbook like any other
     const targets = this._targets();
     const volume = this._volumeValue();
-    const data = volume === "keep" ? {} : { volume: Number(volume) };
+    const data = { volume: volume === "keep" ? volume : Number(volume) };
     const target = targets.length ? { entity_id: targets } : undefined;
     try {
       const result = await this._hass.callService(DOMAIN, "replay", data, target, true, true);
@@ -3211,6 +3234,8 @@ export class HannounceCard extends Base {
       this._success(t(this._hass, "replayed", { targets: this._names(used) }));
     } catch (err) {
       this._showError(err);
+    } finally {
+      this._replaying = false;
     }
   }
 

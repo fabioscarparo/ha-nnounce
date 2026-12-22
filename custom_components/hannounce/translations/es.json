@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "El audio está vacío o en silencio."
     },
+    "play_failed": {
+      "message": "Ningún altavoz pudo reproducir el mensaje: {error}"
+    },
     "audio_error": {
       "message": "No se pudo procesar el audio: {error}"
     },

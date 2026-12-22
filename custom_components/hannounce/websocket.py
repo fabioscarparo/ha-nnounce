@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import Any
-
 import voluptuous as vol
 from homeassistant.components import websocket_api
 from homeassistant.core import Event, HomeAssistant, callback
@@ -22,17 +20,8 @@ from .const import (
     INTERCOM_BROADCAST,
     MAX_MESSAGE_LENGTH,
 )
-from .settings import describe_speakers
-
-VOLUME = vol.Any("keep", vol.All(vol.Coerce(float), vol.Range(min=0, max=100)))
-
-
-def _volume(value: Any, default: float | None) -> float | None:
-    if value is None:
-        return default
-    if value == "keep":
-        return None
-    return float(value) / 100
+from .routes import Route, RouteOwner
+from .settings import VOLUME_SCHEMA, describe_speakers, parse_volume
 
 
 @callback
@@ -132,7 +121,7 @@ def ws_info(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg
             cv.string, vol.Length(min=1, max=MAX_MESSAGE_LENGTH)
         ),
         vol.Required("targets"): vol.All([cv.entity_id], vol.Length(min=1)),
-        vol.Optional("volume"): VOLUME,
+        vol.Optional("volume"): VOLUME_SCHEMA,
         vol.Optional("chime"): vol.In(ALL_CHIMES),
         vol.Optional("tts_entity"): cv.string,
         vol.Optional("language"): cv.string,
@@ -151,7 +140,7 @@ async def ws_say(
     if chime == CHIME_CUSTOM and not runtime.settings.custom_chime:
         connection.send_error(msg["id"], "bad_request", "Custom chime is not configured")
         return
-    volume = _volume(msg.get("volume"), runtime.settings.volume_level)
+    volume = parse_volume(msg.get("volume"), runtime.settings.volume_level)
     force = bool(msg.get("force", False))
     try:
         runtime.plan_playback(msg["targets"], volume, force=force)
@@ -197,7 +186,7 @@ async def ws_say(
     {
         vol.Required("type"): f"{DOMAIN}/replay",
         vol.Optional("targets"): [cv.entity_id],
-        vol.Optional("volume"): VOLUME,
+        vol.Optional("volume"): VOLUME_SCHEMA,
         vol.Optional("force", default=False): cv.boolean,
     }
 )
@@ -214,7 +203,7 @@ def ws_replay(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
         used = runtime.play(
             last,
             msg.get("targets") or last.targets,
-            _volume(msg.get("volume"), runtime.settings.volume_level),
+            parse_volume(msg.get("volume"), runtime.settings.volume_level),
             force=bool(msg.get("force", False)),
         )
     except QuietHoursError as err:
@@ -231,13 +220,13 @@ def ws_replay(hass: HomeAssistant, connection: websocket_api.ActiveConnection, m
     {
         vol.Required("type"): f"{DOMAIN}/route",
         vol.Required("targets"): vol.All([cv.entity_id], vol.Length(min=1)),
-        vol.Optional("volume"): VOLUME,
+        vol.Optional("volume"): VOLUME_SCHEMA,
         vol.Optional("chime"): vol.In(ALL_CHIMES),
     }
 )
 @callback
 def ws_route(hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict) -> None:
-    """Choose the speakers of the next intercom message (used by the apps)."""
+    """Choose the speakers of the intercom this user opens next (used by the apps)."""
     if (runtime := _runtime(hass, connection, msg["id"])) is None:
         return
     if not runtime.intercom_ready:
@@ -248,18 +237,21 @@ def ws_route(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
         connection.send_error(msg["id"], "bad_request", "Custom chime is not configured")
         return
     try:
-        targets = runtime.announcer.check_targets(msg["targets"])
-        runtime.announcer.check_delivery(
-            targets, alexa_support=runtime.settings.alexa_support
+        targets = runtime.announcer.check_delivery(
+            runtime.announcer.check_targets(msg["targets"]),
+            alexa_support=runtime.settings.alexa_support,
         )
     except HomeAssistantError as err:
         code = getattr(err, "translation_key", None) or "no_targets"
         connection.send_error(msg["id"], code, str(err))
         return
-    runtime.set_route(
-        targets,
-        _volume(msg.get("volume"), runtime.settings.volume_level),
-        chime,
+    runtime.routes.put(
+        RouteOwner.of(connection),
+        Route(
+            targets,
+            parse_volume(msg.get("volume"), runtime.settings.volume_level),
+            chime,
+        ),
     )
     connection.send_result(
         msg["id"], {"entity_id": _broadcast_camera(hass, runtime), "targets": targets}

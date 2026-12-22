@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "The audio is empty or silent."
     },
+    "play_failed": {
+      "message": "No speaker could play the message: {error}"
+    },
     "audio_error": {
       "message": "Could not process the audio: {error}"
     },

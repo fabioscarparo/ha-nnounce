@@ -6,11 +6,9 @@ from typing import TYPE_CHECKING
 
 from homeassistant.components.notify import NotifyEntity, NotifyEntityFeature
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
-from .audio import AudioError, NoVoiceError
-from .const import DOMAIN
+from .announcer import translated_audio_errors
 
 if TYPE_CHECKING:
     from . import HannounceConfigEntry, HannounceData
@@ -57,18 +55,8 @@ class HannounceNotifyEntity(NotifyEntity):
         targets = self._runtime.all_speakers()
         volume = self._runtime.settings.volume_level
         self._runtime.plan_playback(targets, volume)
-        try:
+        with translated_audio_errors():
             announcement = await self._runtime.async_create_tts(
                 text, source_kind="notify"
             )
-        except NoVoiceError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="no_voice"
-            ) from err
-        except AudioError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN,
-                translation_key="audio_error",
-                translation_placeholders={"error": str(err)},
-            ) from err
         self._runtime.play(announcement, targets, volume)

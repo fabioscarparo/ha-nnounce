@@ -168,6 +168,7 @@ class AnnounceUploadView(HomeAssistantView):
                 source_kind="upload",
                 user_id=user.id if user else None,
                 chime=chime,
+                max_duration=settings.max_duration,
             )
         except NoVoiceError:
             return _error("No voice in the recording", HTTPStatus.UNPROCESSABLE_ENTITY, "no_voice")

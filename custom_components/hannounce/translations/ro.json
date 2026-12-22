@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "Audio este gol sau silențios."
     },
+    "play_failed": {
+      "message": "Niciun difuzor nu a putut reda mesajul: {error}"
+    },
     "audio_error": {
       "message": "Nu s-a putut procesa audio: {error}"
     },

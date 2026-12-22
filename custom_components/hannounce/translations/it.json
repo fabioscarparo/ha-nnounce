@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "L'audio è vuoto o silenzioso."
     },
+    "play_failed": {
+      "message": "Nessun altoparlante ha potuto riprodurre il messaggio: {error}"
+    },
     "audio_error": {
       "message": "Non è stato possibile elaborare l'audio: {error}"
     },

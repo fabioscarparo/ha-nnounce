@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "L'audio est vide ou silencieux."
     },
+    "play_failed": {
+      "message": "Aucun haut-parleur n'a pu lire le message : {error}"
+    },
     "audio_error": {
       "message": "Impossible de traiter l'audio : {error}"
     },

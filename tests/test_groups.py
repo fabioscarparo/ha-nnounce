@@ -77,7 +77,7 @@ async def test_all_speakers_leaves_out_groups(
 
     # "All speakers" is the single speakers only
     assert runtime.all_speakers() == SINGLES
-    assert runtime.intercom_targets("no-route", None) == SINGLES
+    assert runtime.intercom_targets(None, None) == SINGLES
 
 
 async def test_all_speakers_falls_back_to_groups(

@@ -32,7 +32,7 @@ from homeassistant.helpers.target import (
     async_extract_referenced_entity_ids,
 )
 
-from .audio import AudioError, NoVoiceError
+from .announcer import translated_audio_errors
 from .const import (
     ALL_CHIMES,
     ATTR_FILE,
@@ -55,7 +55,12 @@ from .const import (
     SERVICE_ANNOUNCE,
     SERVICE_REPLAY,
 )
-from .settings import async_check_allowed_file, without_groups
+from .settings import (
+    VOLUME_SCHEMA,
+    async_check_allowed_file,
+    parse_volume,
+    without_groups,
+)
 
 TARGET_KEYS = (
     ATTR_ENTITY_ID,
@@ -83,9 +88,7 @@ ANNOUNCE_SCHEMA = vol.All(
             vol.Optional(ATTR_TTS_ENTITY): cv.string,
             vol.Optional(ATTR_LANGUAGE): cv.string,
             vol.Optional(ATTR_TTS_OPTIONS): dict,
-            vol.Optional(CONF_VOLUME): vol.All(
-                vol.Coerce(float), vol.Range(min=0, max=100)
-            ),
+            vol.Optional(CONF_VOLUME): VOLUME_SCHEMA,
             vol.Optional(CONF_CHIME): vol.In(ALL_CHIMES),
             vol.Optional(ATTR_REPEAT, default=1): vol.All(
                 vol.Coerce(int), vol.Range(min=1, max=MAX_REPEAT)
@@ -100,9 +103,7 @@ ANNOUNCE_SCHEMA = vol.All(
 REPLAY_SCHEMA = vol.Schema(
     {
         **cv.ENTITY_SERVICE_FIELDS,
-        vol.Optional(CONF_VOLUME): vol.All(
-            vol.Coerce(float), vol.Range(min=0, max=100)
-        ),
+        vol.Optional(CONF_VOLUME): VOLUME_SCHEMA,
         vol.Optional(ATTR_REPEAT, default=1): vol.All(
             vol.Coerce(int), vol.Range(min=1, max=MAX_REPEAT)
         ),
@@ -170,116 +171,58 @@ def async_setup(hass: HomeAssistant) -> None:
     async def announce(call: ServiceCall) -> ServiceResponse:
         runtime = _runtime(hass)
         announcer = runtime.announcer
+        settings = runtime.settings
         targets = _resolve_targets(hass, runtime, call.data, runtime.all_speakers())
-        volume = (
-            call.data[CONF_VOLUME] / 100
-            if CONF_VOLUME in call.data
-            else runtime.settings.volume_level
-        )
+        volume = parse_volume(call.data.get(CONF_VOLUME), settings.volume_level)
         chime = call.data.get(CONF_CHIME)
-        if chime == CHIME_CUSTOM and not runtime.settings.custom_chime:
+        message = call.data.get(ATTR_MESSAGE)
+        file = call.data.get(ATTR_FILE)
+        url = call.data.get(ATTR_URL)
+
+        # Check everything before any audio is made or downloaded
+        if chime == CHIME_CUSTOM and not settings.custom_chime:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="custom_chime_missing"
             )
-        force = bool(call.data.get(ATTR_FORCE, False))
-        repeat = int(call.data.get(ATTR_REPEAT, 1))
-        wait = bool(call.data.get(ATTR_WAIT, False))
-
-        if message := call.data.get(ATTR_MESSAGE):
-            runtime.plan_playback(targets, volume, force=force)
-            try:
-                announcement = await runtime.async_create_tts(
-                    message,
-                    source_kind="service",
-                    user_id=call.context.user_id,
-                    chime=chime,
-                    tts_entity=call.data.get(ATTR_TTS_ENTITY),
-                    language=call.data.get(ATTR_LANGUAGE),
-                    tts_options=call.data.get(ATTR_TTS_OPTIONS),
-                )
-            except NoVoiceError as err:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN, translation_key="no_voice"
-                ) from err
-            except AudioError as err:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="audio_error",
-                    translation_placeholders={"error": str(err)},
-                ) from err
-            used = await runtime.async_play(
-                announcement, targets, volume, force=force, repeat=repeat, wait=wait
+        if not (message or file or url) and chime in (None, CHIME_NONE):
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="chime_none_only"
             )
-            return {**announcement.as_dict(), "targets": used}
-
-        file = call.data.get(ATTR_FILE)
-        url = call.data.get(ATTR_URL)
-        if not file and not url:
-            if chime == CHIME_NONE or chime is None:
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN, translation_key="chime_none_only"
-                )
-            runtime.plan_playback(targets, volume, force=force)
-            try:
-                announcement = await announcer.async_create_chime(
-                    runtime.settings,
-                    chime=chime,
-                    source_kind="service",
-                    user_id=call.context.user_id,
-                )
-            except NoVoiceError as err:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN, translation_key="no_voice"
-                ) from err
-            except AudioError as err:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN,
-                    translation_key="audio_error",
-                    translation_placeholders={"error": str(err)},
-                ) from err
-            used = await runtime.async_play(
-                announcement, targets, volume, force=force, repeat=repeat, wait=wait
-            )
-            return {**announcement.as_dict(), "targets": used}
-
-        downloaded: Path | None = None
-        if file:
-            if path_error := await async_check_allowed_file(hass, file):
-                raise ServiceValidationError(
-                    translation_domain=DOMAIN,
-                    translation_key=path_error,
-                    translation_placeholders={"path": file},
-                )
-            source = Path(file)
-            runtime.plan_playback(targets, volume, force=force)
-        else:
-            runtime.plan_playback(targets, volume, force=force)
-            source = downloaded = await _async_download(hass, announcer, url)
-        try:
-            announcement = await announcer.async_create(
-                source,
-                runtime.settings,
-                source_kind="service",
-                user_id=call.context.user_id,
-                chime=chime,
-            )
-        except NoVoiceError as err:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="no_voice"
-            ) from err
-        except AudioError as err:
-            raise HomeAssistantError(
+        if file and (path_error := await async_check_allowed_file(hass, file)):
+            raise ServiceValidationError(
                 translation_domain=DOMAIN,
-                translation_key="audio_error",
-                translation_placeholders={"error": str(err)},
-            ) from err
+                translation_key=path_error,
+                translation_placeholders={"path": file},
+            )
+        runtime.plan_playback(targets, volume, force=call.data[ATTR_FORCE])
+
+        origin = {"source_kind": "service", "user_id": call.context.user_id}
+        downloaded: Path | None = None
+        try:
+            with translated_audio_errors():
+                if message:
+                    announcement = await runtime.async_create_tts(
+                        message,
+                        chime=chime,
+                        tts_entity=call.data.get(ATTR_TTS_ENTITY),
+                        language=call.data.get(ATTR_LANGUAGE),
+                        tts_options=call.data.get(ATTR_TTS_OPTIONS),
+                        **origin,
+                    )
+                elif file or url:
+                    if url:
+                        downloaded = await _async_download(hass, announcer, url)
+                    announcement = await announcer.async_create(
+                        downloaded or Path(file), settings, chime=chime, **origin
+                    )
+                else:
+                    announcement = await announcer.async_create_chime(
+                        settings, chime=chime, **origin
+                    )
         finally:
             if downloaded is not None:
                 await hass.async_add_executor_job(downloaded.unlink, True)
-        used = await runtime.async_play(
-            announcement, targets, volume, force=force, repeat=repeat, wait=wait
-        )
-        return {**announcement.as_dict(), "targets": used}
+        return await play(runtime, announcement, targets, volume, call)
 
     async def replay(call: ServiceCall) -> ServiceResponse:
         runtime = _runtime(hass)
@@ -288,21 +231,28 @@ def async_setup(hass: HomeAssistant) -> None:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="no_message"
             )
-        volume = (
-            call.data[CONF_VOLUME] / 100
-            if CONF_VOLUME in call.data
-            else runtime.settings.volume_level
-        )
         targets = _resolve_targets(hass, runtime, call.data, last.targets)
-        used = await runtime.async_play(
-            last,
+        volume = parse_volume(
+            call.data.get(CONF_VOLUME), runtime.settings.volume_level
+        )
+        return await play(runtime, last, targets, volume, call)
+
+    async def play(
+        runtime, announcement, targets: list[str], volume: float | None, call: ServiceCall
+    ) -> ServiceResponse:
+        wait = call.data[ATTR_WAIT]
+        result = await runtime.async_play(
+            announcement,
             targets,
             volume,
-            force=bool(call.data.get(ATTR_FORCE, False)),
-            repeat=int(call.data.get(ATTR_REPEAT, 1)),
-            wait=bool(call.data.get(ATTR_WAIT, False)),
+            force=call.data[ATTR_FORCE],
+            repeat=call.data[ATTR_REPEAT],
+            wait=wait,
         )
-        return {**last.as_dict(), "targets": used}
+        response = {**announcement.as_dict(), "targets": result.targets}
+        if wait:
+            response["failed"] = result.failed
+        return response
 
     hass.services.async_register(
         DOMAIN,

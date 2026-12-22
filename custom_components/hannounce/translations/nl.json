@@ -187,6 +187,9 @@
     "no_voice": {
       "message": "De audio is leeg of stil."
     },
+    "play_failed": {
+      "message": "Geen enkele luidspreker kon het bericht afspelen: {error}"
+    },
     "audio_error": {
       "message": "Kon de audio niet verwerken: {error}"
     },

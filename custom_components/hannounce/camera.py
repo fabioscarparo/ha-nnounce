@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import logging
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.components import websocket_api
 from homeassistant.components.camera import (
     Camera,
     CameraEntityCapabilities,
@@ -21,6 +23,7 @@ from webrtc_models import RTCIceCandidateInit
 
 from .audio import NoVoiceError
 from .const import DOMAIN, INTERCOM_BROADCAST
+from .routes import Route, RouteOwner
 
 if TYPE_CHECKING:
     from . import HannounceData
@@ -62,9 +65,9 @@ class IntercomCamera(Camera):
         self._runtime = runtime
         self._speaker = speaker
         self._sessions: dict[str, Any] = {}
-        key = speaker or INTERCOM_BROADCAST
-        self.route_key = key
-        self._attr_unique_id = f"{runtime.entry.entry_id}_intercom_{key}"
+        self._attr_unique_id = (
+            f"{runtime.entry.entry_id}_intercom_{speaker or INTERCOM_BROADCAST}"
+        )
         self._attr_camera_entity_capabilities = CameraEntityCapabilities(
             two_way_audio=True
         )
@@ -89,8 +92,15 @@ class IntercomCamera(Camera):
             fonts=fonts,
         )
 
-    def _targets_label(self) -> str:
-        targets = self._runtime.intercom_targets(self.route_key, self._speaker)
+    def _take_route(self) -> Route | None:
+        """Return the speakers the person opening this intercom chose in the app."""
+        connection = websocket_api.current_connection.get()
+        if self._speaker is not None or connection is None:
+            return None
+        return self._runtime.routes.take(RouteOwner.of(connection))
+
+    def _targets_label(self, route: Route | None = None) -> str:
+        targets = self._runtime.intercom_targets(self._speaker, route)
         names = [self._runtime.speaker_name(entity_id) for entity_id in targets]
         return ", ".join(names) if names else "-"
 
@@ -103,7 +113,8 @@ class IntercomCamera(Camera):
         self, width: int | None = None, height: int | None = None
     ) -> bytes | None:
         """Return the status screen as snapshot."""
-        self._screen.state.targets = self._targets_label()
+        if not self._sessions:  # an open intercom shows where it goes
+            self._screen.state.targets = self._targets_label()
         return await self.hass.async_add_executor_job(self._screen.jpeg)
 
     async def async_handle_async_webrtc_offer(
@@ -112,12 +123,14 @@ class IntercomCamera(Camera):
         """Answer the frontend or the app with our own WebRTC peer."""
         from .intercom import IntercomSession  # noqa: PLC0415
 
-        self._screen.state.targets = self._targets_label()
+        # The whole session talks to the same speakers, whatever others choose
+        route = self._take_route()
+        self._screen.state.targets = self._targets_label(route)
         session = IntercomSession(
             session_id=session_id,
             screen=self._screen,
             ice_servers=self._ice_servers(),
-            on_message=self._async_on_message,
+            on_message=partial(self._async_on_message, route),
             max_seconds=self._runtime.settings.max_duration,
         )
         self._sessions[session_id] = session
@@ -179,12 +192,10 @@ class IntercomCamera(Camera):
                 )
         return servers
 
-    async def _async_on_message(self, pcm: bytes) -> str:
+    async def _async_on_message(self, route: Route | None, pcm: bytes) -> str:
         """Encode and play one message; return the names it went to."""
         try:
-            targets = await self._runtime.async_play_pcm(
-                pcm, self.route_key, self._speaker
-            )
+            targets = await self._runtime.async_play_pcm(pcm, self._speaker, route)
         except NoVoiceError as err:
             err.screen_status = "no_voice"  # type: ignore[attr-defined]
             raise

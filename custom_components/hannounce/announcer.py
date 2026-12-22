@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import time
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -56,6 +57,7 @@ from homeassistant.const import (
     STATE_UNAVAILABLE,
 )
 from homeassistant.core import (
+    CALLBACK_TYPE,
     Event,
     EventStateChangedData,
     HomeAssistant,
@@ -64,7 +66,10 @@ from homeassistant.core import (
 )
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry as er
-from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers.event import (
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.network import NoURLAvailableError, get_url
 from homeassistant.util import dt as dt_util
 
@@ -74,13 +79,16 @@ from .const import (
     ALEXA_MAX_DURATION,
     ALEXA_PLATFORMS,
     ALEXA_PLAYBACK_BUFFER,
+    ANNOUNCE_START_TIMEOUT,
     ANNOUNCE_VOLUME_EXTRA,
     ANNOUNCEMENT_TTL,
     API_AUDIO,
     CHIME_CUSTOM,
+    CLEANUP_INTERVAL,
     DOMAIN,
     EVENT_ANNOUNCED,
     MAX_ANNOUNCEMENTS,
+    MAX_DURATION_LIMIT,
     MEDIA_SOURCE_PLATFORMS,
     PLAYBACK_END_GRACE,
     PLAYBACK_START_TIMEOUT,
@@ -95,6 +103,7 @@ PLAYING_STATES = {STATE_PLAYING, STATE_BUFFERING}
 RESUMABLE_PREFIXES = ("http://", "https://", "media-source://")
 ALEXA_DEVICE_NOTIFY_PLATFORM = "alexa_devices"
 ALEXA_MEDIA_PLATFORM = "alexa_media"
+FOLDER_PREFIX = "hannounce_"
 
 
 def _unlink_announcements(items: list[Announcement]) -> None:
@@ -103,6 +112,40 @@ def _unlink_announcements(items: list[Announcement]) -> None:
         item.path.unlink(missing_ok=True)
         if item.alexa_path is not None:
             item.alexa_path.unlink(missing_ok=True)
+
+
+def _sweep_folders() -> None:
+    """Delete every audio file past its time (blocking I/O).
+
+    Also in the folders of earlier runs: after a crash or a power cut nobody
+    else would delete the recordings left there.
+    """
+    oldest = time.time() - ANNOUNCEMENT_TTL
+    for folder in Path(tempfile.gettempdir()).glob(f"{FOLDER_PREFIX}*"):
+        if folder.is_symlink() or not folder.is_dir():
+            continue
+        with contextlib.suppress(OSError):
+            for file in list(folder.iterdir()):
+                with contextlib.suppress(OSError):
+                    if file.lstat().st_mtime < oldest:
+                        file.unlink()
+
+
+@contextlib.contextmanager
+def translated_audio_errors() -> Iterator[None]:
+    """Turn the errors of the audio processing into errors for the user."""
+    try:
+        yield
+    except audio.NoVoiceError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN, translation_key="no_voice"
+        ) from err
+    except audio.AudioError as err:
+        raise HomeAssistantError(
+            translation_domain=DOMAIN,
+            translation_key="audio_error",
+            translation_placeholders={"error": str(err)},
+        ) from err
 
 
 class QuietHoursError(HomeAssistantError):
@@ -157,11 +200,19 @@ class _PlaybackSnapshot:
     can_seek: bool = False
 
 
-def _plays_message(state: State, announcement: Announcement) -> bool:
-    """Return True if a speaker that is playing plays this message."""
+def _plays_message(
+    state: State, announcement: Announcement, *, over_media: bool = False
+) -> bool:
+    """Return True if a speaker that is playing plays this message.
+
+    `over_media` is for a message announced over something already playing.
+    """
     content = state.attributes.get(ATTR_MEDIA_CONTENT_ID)
-    # Players that don't report the content are trusted
-    return not content or announcement.id in str(content)
+    if not content:
+        # Players that don't report the content are trusted, unless they were
+        # playing before the message and may just go on
+        return not over_media
+    return announcement.id in str(content)
 
 
 def speaker_volume(
@@ -206,6 +257,7 @@ class _PlaybackWatch:
         self._announcement = announcement
         state = hass.states.get(entity_id)
         self._playing = state is not None and state.state in PLAYING_STATES
+        self.was_playing = self._playing
         self._started = False
         self._unsub = async_track_state_change_event(
             hass, [entity_id], self._on_change
@@ -237,6 +289,17 @@ class _PlaybackWatch:
         return self._started and not (state and state.state in PLAYING_STATES)
 
 
+@dataclass(frozen=True)
+class PlayResult:
+    """The speakers a message was played on, and those that failed to play it.
+
+    Who failed is known only when the playback was waited for.
+    """
+
+    targets: list[str]
+    failed: list[str] = field(default_factory=list)
+
+
 @dataclass
 class PlayOptions:
     """How to play one announcement."""
@@ -263,28 +326,39 @@ class Announcer:
         self._locks: dict[str, asyncio.Lock] = {}
         self._alexa_lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
+        self._unsub_cleanup: CALLBACK_TYPE | None = None
         self.last: Announcement | None = None
 
     async def async_start(self) -> None:
         """Create the folder that holds the audio files."""
         self._dir = Path(
             await self.hass.async_add_executor_job(
-                lambda: tempfile.mkdtemp(prefix="hannounce_")
+                lambda: tempfile.mkdtemp(prefix=FOLDER_PREFIX)
             )
+        )
+        await self.hass.async_add_executor_job(_sweep_folders)
+        self._unsub_cleanup = async_track_time_interval(
+            self.hass,
+            self._async_cleanup,
+            timedelta(seconds=CLEANUP_INTERVAL),
+            name="hannounce cleanup",
+            cancel_on_shutdown=True,
         )
 
     async def async_stop(self) -> None:
         """Cancel playback waiters and remove the files."""
+        if self._unsub_cleanup is not None:
+            self._unsub_cleanup()
+            self._unsub_cleanup = None
         for task in list(self._tasks):
             task.cancel()
         if self._tasks:
             await asyncio.gather(*self._tasks, return_exceptions=True)
         self._items.clear()
+        self.last = None
         if self._dir is not None:
-            await self.hass.async_add_executor_job(
-                shutil.rmtree, self._dir, True
-            )
-            self._dir = None
+            folder, self._dir = self._dir, None
+            await self.hass.async_add_executor_job(shutil.rmtree, folder, True)
 
     @property
     def folder(self) -> Path:
@@ -309,47 +383,32 @@ class Announcer:
         raw_pcm_rate: int | None = None,
         chime: str | None = None,
         min_voice_seconds: float = audio.MIN_VOICE_SECONDS,
+        max_duration: float = MAX_DURATION_LIMIT,
     ) -> Announcement:
-        """Encode a recording into an announcement and keep it for a while."""
+        """Encode a recording into an announcement and keep it for a while.
+
+        The longest message of the options is a limit for who records: texts
+        and files are played whole, up to the highest value of that option.
+        """
         chosen_chime = chime if chime is not None else settings.chime
-        custom_chime_path: Path | None = None
-        if chosen_chime == CHIME_CUSTOM:
-            if not settings.custom_chime:
-                raise audio.AudioError("Custom chime is not configured")
-            path_error = await async_check_allowed_file(
-                self.hass, settings.custom_chime
+        custom_chime = await self._async_custom_chime(settings, chosen_chime)
+
+        def render(target: Path) -> Awaitable[audio.RenderedAudio]:
+            return audio.async_render(
+                self.hass.async_add_executor_job,
+                self.ffmpeg_binary,
+                source,
+                target,
+                chime=chosen_chime,
+                normalize=settings.normalize,
+                max_duration=max_duration,
+                voice_enhancement=settings.voice_enhancement,
+                raw_pcm_rate=raw_pcm_rate,
+                custom_chime=custom_chime,
+                min_voice_seconds=min_voice_seconds,
             )
-            if path_error == "path_not_allowed":
-                raise audio.AudioError("Custom chime path is not allowed")
-            if path_error == "file_not_found":
-                raise audio.AudioError("Custom chime file not found")
-            custom_chime_path = Path(settings.custom_chime)
-        announcement_id = self.new_id()
-        target = self.folder / f"{announcement_id}.mp3"
-        rendered = await audio.async_render(
-            self.hass.async_add_executor_job,
-            self.ffmpeg_binary,
-            source,
-            target,
-            chime=chosen_chime,
-            normalize=settings.normalize,
-            max_duration=settings.max_duration,
-            voice_enhancement=settings.voice_enhancement,
-            raw_pcm_rate=raw_pcm_rate,
-            custom_chime=custom_chime_path,
-            min_voice_seconds=min_voice_seconds,
-        )
-        announcement = Announcement(
-            id=announcement_id,
-            path=rendered.path,
-            duration=rendered.duration,
-            created=time.time(),
-            source=source_kind,
-            user_id=user_id,
-        )
-        self._items[announcement_id] = announcement
-        await self._async_prune()
-        return announcement
+
+        return await self._async_keep(render, source_kind, user_id)
 
     async def async_create_chime(
         self,
@@ -360,28 +419,50 @@ class Announcer:
         user_id: str | None = None,
     ) -> Announcement:
         """Encode a standalone chime announcement and keep it for a while."""
-        custom_chime_path: Path | None = None
-        if chime == CHIME_CUSTOM:
-            if not settings.custom_chime:
-                raise audio.AudioError("Custom chime is not configured")
-            path_error = await async_check_allowed_file(
-                self.hass, settings.custom_chime
+        custom_chime = await self._async_custom_chime(settings, chime)
+
+        def render(target: Path) -> Awaitable[audio.RenderedAudio]:
+            return audio.async_render_chime(
+                self.hass.async_add_executor_job,
+                self.ffmpeg_binary,
+                target,
+                chime=chime,
+                normalize=settings.normalize,
+                custom_chime=custom_chime,
             )
-            if path_error == "path_not_allowed":
-                raise audio.AudioError("Custom chime path is not allowed")
-            if path_error == "file_not_found":
-                raise audio.AudioError("Custom chime file not found")
-            custom_chime_path = Path(settings.custom_chime)
+
+        return await self._async_keep(render, source_kind, user_id)
+
+    async def _async_custom_chime(
+        self, settings: AnnounceSettings, chime: str
+    ) -> Path | None:
+        """Return the file of the custom chime, None for the built-in ones."""
+        if chime != CHIME_CUSTOM:
+            return None
+        if not settings.custom_chime:
+            raise audio.AudioError("Custom chime is not configured")
+        path_error = await async_check_allowed_file(self.hass, settings.custom_chime)
+        if path_error == "path_not_allowed":
+            raise audio.AudioError("Custom chime path is not allowed")
+        if path_error == "file_not_found":
+            raise audio.AudioError("Custom chime file not found")
+        return Path(settings.custom_chime)
+
+    async def _async_keep(
+        self,
+        render: Callable[[Path], Awaitable[audio.RenderedAudio]],
+        source_kind: str,
+        user_id: str | None,
+    ) -> Announcement:
+        """Render a new announcement and keep it for a while."""
         announcement_id = self.new_id()
         target = self.folder / f"{announcement_id}.mp3"
-        rendered = await audio.async_render_chime(
-            self.hass.async_add_executor_job,
-            self.ffmpeg_binary,
-            target,
-            chime=chime,
-            normalize=settings.normalize,
-            custom_chime=custom_chime_path,
-        )
+        try:
+            rendered = await render(target)
+        except BaseException:
+            # A recording without a voice is known only once it is on disk
+            await self.hass.async_add_executor_job(target.unlink, True)
+            raise
         announcement = Announcement(
             id=announcement_id,
             path=rendered.path,
@@ -420,6 +501,11 @@ class Announcer:
                 self.last = None
         if drop:
             await self.hass.async_add_executor_job(_unlink_announcements, drop)
+
+    async def _async_cleanup(self, _now: datetime) -> None:
+        """Delete what is past its time, even if no new message comes."""
+        await self._async_prune()
+        await self.hass.async_add_executor_job(_sweep_folders)
 
     # Playback
 
@@ -465,23 +551,34 @@ class Announcer:
         )
         return f"{self.check_external_https_url()}{path}"
 
-    def check_delivery(self, targets: list[str], *, alexa_support: bool) -> None:
-        """Ensure URLs and options allow delivering the message to every target."""
-        has_alexa = False
-        has_standard = False
-        for entity_id in targets:
-            if self._platform(entity_id) in ALEXA_PLATFORMS:
-                has_alexa = True
-            else:
-                has_standard = True
-        if has_alexa:
-            if not alexa_support:
-                raise HomeAssistantError(
-                    translation_domain=DOMAIN, translation_key="alexa_disabled"
-                )
-            self.check_external_https_url()
-        if has_standard:
+    def undeliverable(self, targets: list[str], *, alexa_support: bool) -> list[str]:
+        """Return the Echo speakers the message can't be delivered to.
+
+        They need the option and an external HTTPS address of Home Assistant.
+        """
+        alexa = [e for e in targets if self._platform(e) in ALEXA_PLATFORMS]
+        if alexa and alexa_support:
+            with contextlib.suppress(HomeAssistantError):
+                self.check_external_https_url()
+                return []
+        return alexa
+
+    def check_delivery(self, targets: list[str], *, alexa_support: bool) -> list[str]:
+        """Return the targets the message can be delivered to, raise if none.
+
+        The speakers that can't get it are left out: the others still play it.
+        """
+        skipped = self.undeliverable(targets, alexa_support=alexa_support)
+        valid = [entity_id for entity_id in targets if entity_id not in skipped]
+        if skipped and not valid:
+            if alexa_support:
+                self.check_external_https_url()  # says what is missing
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="alexa_disabled"
+            )
+        if any(self._platform(e) not in ALEXA_PLATFORMS for e in valid):
             self.check_url()
+        return valid
 
     def recent(self) -> list[Announcement]:
         """Return the messages still kept, newest first."""
@@ -514,8 +611,9 @@ class Announcer:
         speaker_volumes: dict[str, float | None] | None = None,
     ) -> tuple[list[str], list[asyncio.Task]]:
         """Schedule playback tasks for every target and fire the announced event."""
-        targets = self.check_targets(targets)
-        self.check_delivery(targets, alexa_support=options.alexa_support)
+        targets = self.check_delivery(
+            self.check_targets(targets), alexa_support=options.alexa_support
+        )
         announcement.targets = targets
         self.last = announcement
         tasks: list[asyncio.Task] = []
@@ -564,14 +662,33 @@ class Announcer:
         options: PlayOptions,
         *,
         speaker_volumes: dict[str, float | None] | None = None,
-    ) -> list[str]:
-        """Play on every target and wait until all speakers finish and restore state."""
+    ) -> PlayResult:
+        """Play on every target and wait until all speakers finish and restore state.
+
+        Raise if no speaker could play the message.
+        """
         used, tasks = self._start_playback(
             announcement, targets, options, speaker_volumes=speaker_volumes
         )
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
-        return used
+        outcomes = await asyncio.gather(*tasks, return_exceptions=True)
+        failed = {
+            entity_id: str(outcome) or type(outcome).__name__
+            for entity_id, outcome in zip(used, outcomes, strict=True)
+            if outcome is not None
+        }
+        if len(failed) == len(used):
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="play_failed",
+                translation_placeholders={
+                    "error": "; ".join(
+                        f"{entity_id}: {reason}" for entity_id, reason in failed.items()
+                    )
+                },
+            )
+        return PlayResult(
+            [entity_id for entity_id in used if entity_id not in failed], list(failed)
+        )
 
     def _platform(self, entity_id: str) -> str | None:
         """Return the integration of a media player."""
@@ -845,14 +962,19 @@ class Announcer:
         entity_id: str,
         announcement: Announcement,
         options: PlayOptions,
-    ) -> None:
-        """Play on one speaker, one message at a time, then restore volume and mute."""
+    ) -> str | None:
+        """Play on one speaker, one message at a time, then restore volume and mute.
+
+        Return why the speaker did not play the message, None if it did.
+        """
+        loop = asyncio.get_running_loop()
+        error: str | None = None
         lock = self._locks.setdefault(entity_id, asyncio.Lock())
         async with lock:
             state = self.hass.states.get(entity_id)
             if state is None or state.state == STATE_UNAVAILABLE:
                 _LOGGER.warning("%s is not available, message skipped", entity_id)
-                return
+                return "not available"
             features = state.attributes.get(ATTR_SUPPORTED_FEATURES, 0)
             platform = self._platform(entity_id)
             is_alexa = platform in ALEXA_PLATFORMS
@@ -911,6 +1033,7 @@ class Announcer:
                         await self._async_wait_alexa(announcement)
                     else:
                         watch = _PlaybackWatch(self.hass, entity_id, announcement)
+                        called_at = loop.time()
                         try:
                             await self.hass.services.async_call(
                                 MEDIA_PLAYER_DOMAIN,
@@ -923,10 +1046,31 @@ class Announcer:
                         finally:
                             watch.stop()
                         played = True
-                        if not watch.finished:
-                            await self._async_wait_playback(entity_id, announcement)
+                        if watch.finished:
+                            continue
+                        announces = bool(
+                            features & MediaPlayerEntityFeature.MEDIA_ANNOUNCE
+                        )
+                        # With a volume to restore, better late than while the
+                        # message plays: then a slow speaker gets its time
+                        quick = announces and not (changed_volume or unmuted)
+                        await self._async_wait_playback(
+                            entity_id,
+                            announcement,
+                            since=called_at if quick else loop.time(),
+                            start_timeout=(
+                                ANNOUNCE_START_TIMEOUT
+                                if quick
+                                else PLAYBACK_START_TIMEOUT
+                            ),
+                            over_media=announces and watch.was_playing,
+                        )
             except HomeAssistantError as err:
                 _LOGGER.error("Could not play the message on %s: %s", entity_id, err)
+                error = str(err)
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.exception("Could not play the message on %s", entity_id)
+                error = str(err) or type(err).__name__
             finally:
                 volume_overridden = False
                 if changed_volume:
@@ -939,6 +1083,7 @@ class Announcer:
                     await self._async_resume_playback(
                         entity_id, announcement, resume_snapshot
                     )
+            return None if played else error
 
     async def _async_restore_volume(
         self, entity_id: str, volume: float, ours: float | None
@@ -981,11 +1126,25 @@ class Announcer:
             _LOGGER.warning("Could not restore mute state of %s: %s", entity_id, err)
 
     async def _async_wait_playback(
-        self, entity_id: str, announcement: Announcement
+        self,
+        entity_id: str,
+        announcement: Announcement,
+        *,
+        since: float,
+        start_timeout: float,
+        over_media: bool,
     ) -> None:
-        """Wait until the speaker has played the message, or gave up."""
+        """Wait until the speaker has played the message, or gave up.
+
+        A speaker that never shows the message, such as a Sonos that plays it
+        over the music, gets `start_timeout` or the length of the message,
+        whichever is longer, counted from `since`.
+        """
         loop = asyncio.get_running_loop()
-        started_at = loop.time()
+        silent_end = since + max(start_timeout, announcement.duration + 1)
+        latest_end = (
+            since + PLAYBACK_START_TIMEOUT + announcement.duration + PLAYBACK_END_GRACE
+        )
         seen_playing = False
         finished = False
         changed = asyncio.Event()
@@ -997,7 +1156,7 @@ class Announcer:
             if new_state is None:
                 finished = True
             elif new_state.state in PLAYING_STATES and _plays_message(
-                new_state, announcement
+                new_state, announcement, over_media=over_media
             ):
                 seen_playing = True
             elif seen_playing:
@@ -1010,28 +1169,14 @@ class Announcer:
             if (
                 state
                 and state.state in PLAYING_STATES
-                and _plays_message(state, announcement)
+                and _plays_message(state, announcement, over_media=over_media)
             ):
                 seen_playing = True
             while not finished:
                 now = loop.time()
-                if not seen_playing:
-                    deadline = started_at + PLAYBACK_START_TIMEOUT
-                    if now >= deadline:
-                        # The player never said it played: wait for the length
-                        remaining = started_at + announcement.duration + 1 - now
-                        if remaining > 0:
-                            await asyncio.sleep(remaining)
-                        return
-                else:
-                    deadline = (
-                        started_at
-                        + PLAYBACK_START_TIMEOUT
-                        + announcement.duration
-                        + PLAYBACK_END_GRACE
-                    )
-                    if now >= deadline:
-                        return
+                deadline = latest_end if seen_playing else silent_end
+                if now >= deadline:
+                    return
                 changed.clear()
                 with contextlib.suppress(TimeoutError):
                     await asyncio.wait_for(changed.wait(), deadline - now)

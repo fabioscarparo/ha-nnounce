@@ -118,7 +118,7 @@ Add **HA-nnounce** with the button above, or from **Settings > Devices & service
 | Custom chime file path | Empty | Optional local audio file (inside `allowlist_external_dirs`) to enable the `Custom` chime option and preview. |
 | Even out loudness | On | EBU R128 loudness normalization. |
 | Voice enhancement | On | Applies microphone noise suppression, echo cancellation, auto gain, high-pass filter, and silence trimming. Turn off for raw, unprocessed audio. |
-| Longest message | 60s | Auto-stop recording limit. |
+| Longest message | 60s | Auto-stop limit for recordings and the intercom. Texts, files, and URLs play whole, up to 5 minutes. |
 | Text-to-speech engine | Default HA TTS | Optional `tts.*` entity for text announcements (leave empty to use Home Assistant's default engine). |
 | Text-to-speech voice | Empty | Optional default voice name passed in TTS options (for example `ElsaNeural` on Home Assistant Cloud or a Piper voice). |
 | Quiet hours | Off (`22:00`-`07:00`) | Limit announcement volume (default `25%`) or skip selected speakers during the schedule, while an optional `input_boolean`/`binary_sensor` is `on`, or whenever `switch.ha_nnounce_quiet_hours` is `on`. |
@@ -172,7 +172,7 @@ Browser recording requires a secure context:
 
 ### `hannounce.announce`
 
-Send a text message (via HA's TTS engine), a local file (must be in `allowlist_external_dirs`), a URL, or a standalone chime (`chime` with no audio source). Supports native Home Assistant targets (`entity_id`, `area_id`, `floor_id`, `device_id`, `label_id`), `tts_options` (e.g. `voice`), `repeat` (`1`-`5`), `wait: true` (wait until every speaker finishes and restores volume), and `force: true` to bypass quiet hours:
+Send a text message (via HA's TTS engine), a local file (must be in `allowlist_external_dirs`), a URL, or a standalone chime (`chime` with no audio source). Supports native Home Assistant targets (`entity_id`, `area_id`, `floor_id`, `device_id`, `label_id`), `tts_options` (e.g. `voice`), `repeat` (`1`-`5`), `volume` (`0`-`100`, or `keep` for each speaker's own volume), `wait: true` (wait until every speaker finishes and restores volume), and `force: true` to bypass quiet hours:
 
 ```yaml
 action: hannounce.announce
@@ -199,9 +199,11 @@ data:
   chime: three_tone
 ```
 
+With `wait: true` the response also lists the speakers that could not play the message in `failed`, and the action fails when no speaker could. Without it, problems with a speaker are only written to the log.
+
 ### `hannounce.replay`
 
-Replay the last announcement (omit `target` to reuse the original speakers; supports `repeat`, `wait`, and `force`):
+Replay the last announcement (omit `target` to reuse the original speakers; supports `volume`, `repeat`, `wait`, and `force`):
 
 ```yaml
 action: hannounce.replay
@@ -220,7 +222,7 @@ Fired on every announcement with payload: `id`, `targets`, `duration` (seconds, 
 
 - **Synchronization:** Selecting multiple individual speakers starts playback roughly simultaneously but is not synced. Use native speaker groups (Google Home, Sonos, or HA `media_player` groups) for synchronized audio.
 - **Speaker groups and "all speakers":** When a message goes to every speaker (`notify.ha_nnounce`, actions without a target or with `entity_id: all`, *All* in the card, the *All speakers* intercom), groups are left out as long as single speakers exist, so no speaker gets the message twice. The same applies to an area or label that holds both a group and its members. To play on a group, choose it by name.
-- **Retention & Privacy:** Audio is processed by Home Assistant and served to speakers on your local network. With Alexa support on, Echo messages are the exception: Amazon's servers download them from your external HTTPS URL through a signed link. Files and signed URLs expire and are auto-deleted after **1 hour**, and are excluded from HA backups.
+- **Retention & Privacy:** Audio is processed by Home Assistant and served to speakers on your local network. With Alexa support on, Echo messages are the exception: Amazon's servers download them from your external HTTPS URL through a signed link. Files and signed URLs expire and are auto-deleted after **1 hour**, or as soon as Home Assistant stops, and are excluded from HA backups.
 - **Diagnostics:** Download diagnostics from **Settings > Devices & services > HA-nnounce > ⋮ > Download diagnostics** when reporting issues (no URLs, tokens, user IDs, or audio are included).
 
 ## Development & License
