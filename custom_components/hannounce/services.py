@@ -126,8 +126,12 @@ def _resolve_targets(
     data: Mapping[str, Any],
     default: list[str],
 ) -> list[str]:
-    """Resolve explicit media players and area, floor, device, or label targets."""
-    if not any(data.get(key) for key in TARGET_KEYS):
+    """Resolve explicit media players and area, floor, device, or label targets.
+
+    The default is only for actions without a target: an empty list, such as
+    the result of a template, must not play on every speaker.
+    """
+    if not any(key in data for key in TARGET_KEYS):
         return default
 
     targets: list[str] = []

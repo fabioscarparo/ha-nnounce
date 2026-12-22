@@ -17,6 +17,10 @@ const HOLD_MS = 400;
 const LONG_PRESS_MS = 550;
 const MIN_SECONDS = 0.6;
 const SUCCESS_MS = 5000;
+const RETRY_MS = 3000;
+const RETRY_MAX_MS = 30000;
+/* Errors about the recording itself: sending the same one again can't work. */
+const BAD_RECORDING = new Set(["no_voice", "audio_error", "too_large", "413"]);
 const STORAGE_KEY = "hannounce";
 const COMPACT_THRESHOLD = 6;
 const CHIMES = ["none", "ding_dong", "soft", "three_tone"];
@@ -1234,6 +1238,9 @@ const STYLES = `
   .button.primary:hover:not(:disabled)::before { opacity: 0.9; }
   .button:focus-visible { box-shadow: 0 0 0 2px var(--tile-color); }
   .button:disabled { color: var(--disabled-text-color, #bdbdbd); }
+  /* Like a disabled accent ha-button */
+  .button.primary:disabled { color: var(--ha-color-on-disabled-loud, var(--disabled-text-color, #bdbdbd)); }
+  .button.primary:disabled::before { background: var(--ha-color-fill-disabled-loud-resting, var(--divider-color, rgba(0, 0, 0, 0.12))); }
   .button > * { position: relative; }
   .button span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -1438,7 +1445,7 @@ export class HannounceCard extends Base {
   }
 
   connectedCallback() {
-    if (this._hass && this._info) this._load();
+    if (this._hass && this._info !== undefined && !this._loading) this._load();
     this._subscribe();
     this._startQuietTimer();
     this._observeStrip();
@@ -1451,6 +1458,7 @@ export class HannounceCard extends Base {
     this._unsubscribe();
     clearInterval(this._quietTimer);
     this._quietTimer = undefined;
+    clearTimeout(this._retryTimer);
     this._el?.dialog.close();
     this._el?.speakersDialog.close();
   }
@@ -1492,6 +1500,7 @@ export class HannounceCard extends Base {
   }
 
   async _load() {
+    clearTimeout(this._retryTimer);
     this._loading = true;
     try {
       this._info = await this._hass.callWS({ type: `${DOMAIN}/info` });
@@ -1502,6 +1511,7 @@ export class HannounceCard extends Base {
     }
     this._loading = false;
     if (this._info) {
+      this._retries = 0;
       const defaults = this._info.defaults;
       this._prefs.volume ??= defaults.volume;
       this._prefs.keepVolume ??= !defaults.set_volume;
@@ -1511,6 +1521,10 @@ export class HannounceCard extends Base {
       this._chimeKey = undefined;
       this._lastQuietActive = this._isQuietActive();
       this._initSelection();
+    } else if (this.isConnected) {
+      // A dashboard opened while Home Assistant starts comes before the integration: try again, less and less often
+      this._retries = (this._retries || 0) + 1;
+      this._retryTimer = setTimeout(() => this._load(), Math.min(RETRY_MAX_MS, RETRY_MS * 2 ** (this._retries - 1)));
     }
     this._render();
     this._subscribe();
@@ -2473,6 +2487,7 @@ export class HannounceCard extends Base {
     if (!busy) el.mic.querySelector(".spinner")?.remove();
     el.micIcon.setAttribute("icon", rec === "recording" ? "mdi:stop" : "mdi:microphone");
     el.review.hidden = rec !== "review";
+    el.send.disabled = noTargets;
     el.uploadFeature.hidden = !(this._info && !textMode && this._capturePath() === "none" && this._speakers().length && !this._preview);
     el.uploadFeature.disabled = rec !== "idle" || noTargets;
     if (this._options) this._options.upload.disabled = rec !== "idle" || noTargets;
@@ -2486,6 +2501,13 @@ export class HannounceCard extends Base {
     this._renderHint();
   }
 
+  _noTargetsText() {
+    // One speaker: say why it can't take a message, there is nothing to choose
+    const single = this._single();
+    if (single) return t(this._hass, this._available(single) ? "quiet_skipped" : "unavailable");
+    return t(this._hass, "hint_choose");
+  }
+
   _renderHint() {
     const el = this._el;
     const hass = this._hass;
@@ -2497,11 +2519,8 @@ export class HannounceCard extends Base {
       text = this._successText;
       success = true;
     } else if (rec === "idle") {
-      const single = this._single();
       if (this._info && this._speakers().length) {
-        // One speaker: say why it can't take a message, there is nothing to choose
-        if (!this._targets().length && single) text = t(hass, this._available(single) ? "quiet_skipped" : "unavailable");
-        else if (!this._targets().length) text = t(hass, "hint_choose");
+        if (!this._targets().length) text = this._noTargetsText();
         else if (!textMode && (this._preview || this._capturePath() !== "none")) text = t(hass, "hint_idle");
       }
     } else if (rec === "preparing") {
@@ -2510,7 +2529,9 @@ export class HannounceCard extends Base {
       const key = this._capture?.kind === "app" || this._recMode === "toggle" ? "hint_toggle" : "hint_hold";
       text = t(hass, key, { time: formatClock(hass, this._elapsed()) });
     } else if (rec === "review") {
-      text = t(hass, "hint_review", { time: formatClock(hass, this._pending?.duration || 0) });
+      text = this._targets().length
+        ? t(hass, "hint_review", { time: formatClock(hass, this._pending?.duration || 0) })
+        : this._noTargetsText();
     } else if (rec === "sending") {
       text = t(hass, "hint_sending");
     }
@@ -2930,13 +2951,15 @@ export class HannounceCard extends Base {
       this._toast(t(this._hass, "err_too_short"));
       return;
     }
-    if (this._reviewOn()) {
-      this._pending = { blob, url: URL.createObjectURL(blob), duration: seconds };
-      this._setRec("review");
-      this._el.send.focus();
-      return;
-    }
-    await this._send(blob);
+    if (this._reviewOn()) this._hold(blob, seconds);
+    else await this._send(blob, seconds);
+  }
+
+  // Keep a recording on the card, to listen to it, send it or discard it
+  _hold(blob, duration) {
+    this._pending = { blob, url: URL.createObjectURL(blob), duration };
+    this._setRec("review");
+    this._el.send.focus();
   }
 
   _cancel() {
@@ -3102,15 +3125,16 @@ export class HannounceCard extends Base {
     this._pending = undefined;
     URL.revokeObjectURL(pending.url);
     this._renderPlay(false);
-    await this._send(pending.blob);
+    await this._send(pending.blob, pending.duration);
   }
 
   // Sending
 
-  async _send(blob) {
+  // A recording has a duration, a file chosen by the user doesn't
+  async _send(blob, duration) {
     const targets = this._targets();
     if (!targets.length) {
-      this._setRec("idle");
+      this._sendFailed(new AnnounceError("no_targets"), blob, duration);
       return;
     }
     this._setRec("sending");
@@ -3133,9 +3157,15 @@ export class HannounceCard extends Base {
       this._setRec("idle");
       this._success(t(this._hass, "sent", { targets: this._names(data.targets) }));
     } catch (err) {
-      this._setRec("idle");
-      this._showError(err);
+      this._sendFailed(err, blob, duration);
     }
+  }
+
+  _sendFailed(err, blob, duration) {
+    // Nobody wants to say it all again because the network dropped
+    if (duration !== undefined && !BAD_RECORDING.has(err?.code)) this._hold(blob, duration);
+    else this._setRec("idle");
+    this._showError(err);
   }
 
   async _sendText(ev) {

@@ -227,3 +227,87 @@ test("errors from the upload, the WebSocket and the actions read in the user's l
     t(hass("it"), "err_generic", { message: "Something else" }),
   ]);
 });
+
+/* A card without its DOM: the parts that draw only record that they were called. */
+const bareCard = (fields) =>
+  Object.assign(Object.create(HannounceCard.prototype), {
+    _hass: hass("en"),
+    _config: {},
+    _prefs: {},
+    isConnected: true,
+    _render() {},
+    _subscribe() {},
+    ...fields,
+  });
+
+test("the card loads again by itself when the integration is not ready yet", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const info = { speakers: [], defaults: { volume: 60, set_volume: true, chime: "soft" } };
+  let calls = 0;
+  const card = bareCard();
+  card._hass.callWS = async () => {
+    calls += 1;
+    if (calls < 3) throw { code: "not_set_up", message: "HA-nnounce is not set up" };
+    return info;
+  };
+  const settle = async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  await card._load();
+  assert.equal(card._loadError, "not_set_up");
+  context.mock.timers.tick(3000);
+  await settle();
+  assert.equal(calls, 2);
+  context.mock.timers.tick(3000); // the second wait is longer
+  await settle();
+  assert.equal(calls, 2);
+  context.mock.timers.tick(3000);
+  await settle();
+  assert.equal(calls, 3);
+  assert.equal(card._info, info);
+  assert.equal(card._loadError, undefined);
+  context.mock.timers.tick(120000);
+  await settle();
+  assert.equal(calls, 3);
+});
+
+test("a card that left the page doesn't keep loading", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  let calls = 0;
+  const card = bareCard({ isConnected: false });
+  card._hass.callWS = async () => { calls += 1; throw { code: "not_set_up" }; };
+  await card._load();
+  context.mock.timers.tick(120000);
+  assert.equal(calls, 1);
+});
+
+test("a recording that could not be sent stays on the card", async () => {
+  const blob = new Blob(["voice"], { type: "audio/webm" });
+  const run = async ({ response, targets = ["media_player.kitchen"], duration }) => {
+    const states = [];
+    const toasts = [];
+    const card = bareCard({
+      _targets: () => targets,
+      _currentChime: () => "soft",
+      _setRec: (state) => states.push(state),
+      _toast: (text) => toasts.push(text),
+      _el: { send: { focus() {} } },
+    });
+    card._hass.fetchWithAuth = async () => response();
+    await card._send(blob, duration);
+    if (card._pending) URL.revokeObjectURL(card._pending.url);
+    return { state: states.at(-1), kept: card._pending?.blob === blob && card._pending.duration === duration, toasts };
+  };
+  const refused = (status, code) => () => ({ ok: false, status, json: async () => ({ code, message: code }) });
+
+  const offline = await run({ duration: 4, response: () => { throw new TypeError("Failed to fetch"); } });
+  assert.deepEqual([offline.state, offline.kept, offline.toasts.length], ["review", true, 1]);
+  const quiet = await run({ duration: 4, response: refused(422, "quiet_hours") });
+  assert.deepEqual([quiet.state, quiet.kept, quiet.toasts], ["review", true, [STRINGS.en.err_quiet_hours]]);
+  const gone = await run({ duration: 4, targets: [] });
+  assert.deepEqual([gone.state, gone.kept, gone.toasts], ["review", true, [STRINGS.en.err_unavailable]]);
+  // The same recording would fail again
+  const silent = await run({ duration: 4, response: refused(422, "no_voice") });
+  assert.deepEqual([silent.state, silent.kept, silent.toasts], ["idle", false, [STRINGS.en.err_no_voice]]);
+  // A file can be picked again
+  const file = await run({ response: refused(400, "play_failed") });
+  assert.deepEqual([file.state, file.kept], ["idle", false]);
+});

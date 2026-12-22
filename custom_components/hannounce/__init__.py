@@ -10,7 +10,6 @@ from datetime import time as dt_time
 from typing import Any
 
 from homeassistant.components.ffmpeg import get_ffmpeg_manager
-from homeassistant.components.media_player import ATTR_MEDIA_VOLUME_LEVEL
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
@@ -23,7 +22,13 @@ from homeassistant.helpers.typing import ConfigType
 from homeassistant.requirements import RequirementsNotFound, async_process_requirements
 
 from . import frontend, services, websocket
-from .announcer import Announcement, Announcer, PlayOptions, QuietHoursError
+from .announcer import (
+    Announcement,
+    Announcer,
+    PlayOptions,
+    QuietHoursError,
+    speaker_volume,
+)
 from .const import (
     DOMAIN,
     INTERCOM_BROADCAST,
@@ -225,12 +230,7 @@ class HannounceData:
                     if volume is not None:
                         volumes[entity_id] = min(volume, cap)
                     else:
-                        state = self.hass.states.get(entity_id)
-                        current = (
-                            state.attributes.get(ATTR_MEDIA_VOLUME_LEVEL)
-                            if state
-                            else None
-                        )
+                        current, _muted = speaker_volume(self.hass, entity_id)
                         volumes[entity_id] = (
                             cap if current is not None and current > cap else None
                         )

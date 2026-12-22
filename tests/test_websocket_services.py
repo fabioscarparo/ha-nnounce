@@ -184,6 +184,14 @@ async def test_service_supports_area_floor_and_label_targets(
             DOMAIN, "announce", {"file": wav, "chime": "none"}, target={"area_id": empty.id},
             blocking=True,
         )
+
+    # So does an empty list, such as the result of a template
+    players.calls.clear()
+    for action, data in (("announce", {"file": wav, "chime": "none"}), ("replay", {})):
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(DOMAIN, action, data, target={"entity_id": []}, blocking=True)
+    await hass.async_block_till_done()
+    assert "play_media" not in [name for name, _ in players.calls]
     await hass.async_block_till_done(wait_background_tasks=True)
 
 

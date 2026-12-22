@@ -28,6 +28,7 @@ from homeassistant.components.media_player import (
     ATTR_MEDIA_SEEK_POSITION,
     ATTR_MEDIA_VOLUME_LEVEL,
     ATTR_MEDIA_VOLUME_MUTED,
+    DATA_COMPONENT,
     SERVICE_MEDIA_SEEK,
     SERVICE_PLAY_MEDIA,
     MediaPlayerEntityFeature,
@@ -161,6 +162,31 @@ def _plays_message(state: State, announcement: Announcement) -> bool:
     content = state.attributes.get(ATTR_MEDIA_CONTENT_ID)
     # Players that don't report the content are trusted
     return not content or announcement.id in str(content)
+
+
+def speaker_volume(
+    hass: HomeAssistant, entity_id: str
+) -> tuple[float | None, bool | None]:
+    """Return the volume of a speaker and whether it is muted, None if unknown.
+
+    Home Assistant leaves both out of the state of a player that is off, and a
+    Google Cast speaker at rest is off: then ask the player itself.
+    """
+    if (state := hass.states.get(entity_id)) is None:
+        return None, None
+    volume = state.attributes.get(ATTR_MEDIA_VOLUME_LEVEL)
+    muted = state.attributes.get(ATTR_MEDIA_VOLUME_MUTED)
+    if (
+        state.state == STATE_OFF
+        and (component := hass.data.get(DATA_COMPONENT)) is not None
+        and (player := component.get_entity(entity_id)) is not None
+    ):
+        # Home Assistant never reads these while a player is off, so an
+        # integration may not expect it: a message must not fail for that
+        with contextlib.suppress(Exception):
+            volume = player.volume_level if volume is None else volume
+            muted = player.is_volume_muted if muted is None else muted
+    return volume, muted
 
 
 class _PlaybackWatch:
@@ -830,8 +856,7 @@ class Announcer:
             features = state.attributes.get(ATTR_SUPPORTED_FEATURES, 0)
             platform = self._platform(entity_id)
             is_alexa = platform in ALEXA_PLATFORMS
-            previous_volume = state.attributes.get(ATTR_MEDIA_VOLUME_LEVEL)
-            previous_muted = state.attributes.get(ATTR_MEDIA_VOLUME_MUTED)
+            previous_volume, previous_muted = speaker_volume(self.hass, entity_id)
             changed_volume = False
             unmuted = False
             played = False

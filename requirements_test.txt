@@ -1,5 +1,7 @@
 # Tests of the integration: pip install -r requirements_test.txt, then pytest.
-# Keep pytest-homeassistant on the same release as the Home Assistant you test against.
+# Keep pytest-homeassistant on the same release as the Home Assistant you test against,
+# and the constraints too: they pin the libraries that Home Assistant leaves open.
+-c https://raw.githubusercontent.com/home-assistant/core/2026.11.1/homeassistant/package_constraints.txt
 pytest-homeassistant==2026.11.1
 pytest-timeout==2.4.0
 # Libraries of the integrations the tests set up (with skip_pip nothing is installed)
