@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.3
+
+- **Volume restored on speakers at rest:** Google Cast speakers are `off` when idle, and Home Assistant hides their volume in that state. HA-nnounce now reads it from the player, so volume and mute are restored after the message and the quiet hours cap also applies when each speaker keeps its own volume.
+- **Empty targets no longer play everywhere:** `hannounce.announce` and `hannounce.replay` with an empty target, such as `entity_id: []` from a template, now fail instead of playing on every speaker.
+- **The card recovers by itself:** A dashboard opened while Home Assistant is starting no longer stays on "not set up" until the page is reloaded.
+- **Recordings are kept when sending fails:** The message stays on the card, ready to be sent again.
+
 ## 0.5.2
 
 - **No unnecessary delays with speakers that return after playback:** Some integrations, such as UniFi Protect camera speakers, only return from `play_media` once the audio has finished playing. Previously, HA-nnounce would still wait up to 12 seconds for a `playing` state that would never arrive. This delayed volume restoration, kept `wait: true` from returning and introduced 12-second gaps between repeated announcements. HA-nnounce now detects when playback has already completed and proceeds immediately, eliminating the unnecessary delay.
