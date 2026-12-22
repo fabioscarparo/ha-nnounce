@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.4
+
+- **Recordings are deleted on time:** Files are removed after one hour even if no new message follows, and as soon as Home Assistant stops.
+- **No more 12-second wait on Sonos:** Repeats, queued messages, and `wait: true` now follow the length of the message.
+- **Failed speakers are reported:** With `wait: true`, the response lists them in `failed`, and the action fails if no speaker could play the message.
+- **One Echo no longer blocks the others:** Echo speakers that can't be reached are skipped, and the other speakers still play the message.
+- **Intercom messages go where you chose:** Two people using the intercom at the same time no longer change each other's speakers.
+- **Long texts and files play whole:** The longest message option now only limits recordings and the intercom (up to 5 minutes for the rest).
+- **Replay keeps each speaker's volume** when that option is on. Actions also accept `volume: keep`.
+- **Card fixes:** Long press on speakers, canceling while the microphone opens, review buttons cut on narrow cards, quiet hours contrast in dark mode, and larger touch areas in the options.
+
 ## 0.5.3
 
 - **Volume restored on speakers at rest:** Google Cast speakers are `off` when idle, and Home Assistant hides their volume in that state. HA-nnounce now reads it from the player, so volume and mute are restored after the message and the quiet hours cap also applies when each speaker keeps its own volume.
